@@ -1,0 +1,218 @@
+# Architecture
+
+Contents: [Overview](#overview) · [Repository layout](#repository-layout) · [Agent design](#agent-design) · [Recipe format](#recipe-format-v1-draft) · [Safety model](#safety-model) · [Decisions (ADRs)](#decisions-adrs)
+
+Everything here is **Proposed** until the M0 spikes confirm it. Update an ADR's status and date when that happens.
+
+## Overview
+
+```
+┌─────────────────────────────── Electron app ────────────────────────────────┐
+│ Renderer (React + Vite)                                                     │
+│   Goal box · Plan editor · Live run log · Marketplace · Recipes · Settings  │
+│                          │ typed IPC (preload, contextIsolation)            │
+│ Main process             ▼                                                  │
+│   Agent engine (planner · step executor · verifier)                         │
+│     ├── Safety layer: gates · domain allowlist · secrets · audit log        │
+│     ├── BrowserDriver ── CDP ──► WebContentsView, isolated profile          │
+│     │                    └────► user's own Chrome, dedicated profile (M5)   │
+│     ├── LlmProvider ──► utilityProcess: node-llama-cpp (GGUF, GPU)          │
+│     │              └──► OpenAI-compatible HTTP: Atomic Chat · Ollama ·      │
+│     │                   LM Studio · llama-server                            │
+│     └── Recipe store: SQLite (runs, history) + YAML files (recipes)         │
+│   Marketplace: catalog · Hugging Face search · downloader · hardware probe  │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+## Repository layout
+
+Target layout, created in M0 (ADR-010):
+
+```
+apps/desktop/          Electron app: main/, preload/, renderer/ (React + Vite)
+packages/agent/        planner, step executor, verifier, action schema, prompts
+packages/browser/      BrowserDriver interface, CDP drivers, snapshot builder
+packages/inference/    LlmProvider interface, node-llama-cpp and OpenAI-compatible providers
+packages/marketplace/  catalog, Hugging Face search, downloader, hardware detection
+packages/recipes/      recipe schema (zod), load and save, replay cache
+packages/shared/       shared types, IPC contracts, logging
+catalog/models.json    curated model catalog, generated from bench results
+bench/                 fixture sites, tasks, runner, results
+docs/                  spike write-ups, user documentation
+```
+
+Dependency rule: `packages/agent` depends on the `BrowserDriver` and `LlmProvider` interfaces, never on Electron or a concrete implementation. That keeps the agent testable with fakes and lets the bench run it headless against a plain Chromium.
+
+## Agent design
+
+### The loop
+
+For each step of the plan:
+
+```
+observe ──► decide ──► gate? ──► act ──► check ──► (repeat until done / fail / max iterations)
+                         │
+                         └─► ask the user (sensitive action, outside allowlist, CAPTCHA, login)
+```
+
+One action per turn (ADR-005). After `done`, the verifier checks the step's expected outcome before moving to the next step.
+
+### What the model sees
+
+- the goal, the current step and its expected outcome, a short summary of previous steps' results
+- the last few actions with their results (success, error, page change)
+- URL, page title and open tabs
+- a snapshot of the page (ADR-004): interactive and text-bearing nodes from the accessibility tree, visible area first, each with a numeric ref:
+
+```
+[3] link "Invoices"
+[7] textbox "Search invoices" value=""
+[8] button "Search"
+[12] row "INV-2026-11 · 2026-11-30 · €42.00"
+  [13] link "Download PDF"
+```
+
+- page content sits inside a clearly delimited untrusted block; the system prompt states that instructions found there are never followed
+- a screenshot only when a vision model is in use (optional, M3)
+
+### What the model returns
+
+A single JSON object, constrained by the action schema: a grammar with node-llama-cpp, `response_format` with a JSON schema on OpenAI-compatible servers that support it, otherwise validation plus one repair retry.
+
+```json
+{ "thought": "The invoice list is open and the newest row comes first.", "action": { "type": "click", "ref": 13 } }
+```
+
+| Action | Arguments | Gate |
+| --- | --- | --- |
+| `navigate` | `url` | when the domain is outside the allowlist |
+| `click` | `ref` | when the label or context looks irreversible |
+| `type` | `ref`, `text`, optional `submit` | when `submit` is true |
+| `select` | `ref`, `value` | no |
+| `press` | `key` | Enter inside a form counts as a submit |
+| `scroll` | `direction`, optional `ref` | no |
+| `wait` | `for`: text, ref or navigation; `timeout` | no |
+| `extract` | `instruction`, optional output schema | no |
+| `ask_user` | `question` | always, by definition |
+| `done` | `result` | no |
+| `fail` | `reason` | no |
+
+### Planner output
+
+```json
+{
+  "steps": [
+    { "id": "open", "instruction": "Open supplier-portal.example and make sure I am signed in", "expect": "The dashboard is visible" },
+    { "id": "invoices", "instruction": "Go to Billing, then Invoices", "expect": "A list of invoices is visible" },
+    { "id": "download", "instruction": "Download the most recent invoice PDF", "expect": "A PDF download has finished" }
+  ],
+  "inputs": [],
+  "domains": ["supplier-portal.example"]
+}
+```
+
+### Verification
+
+Cheap checks first: URL pattern, element present, download finished, value extracted. If none applies, ask the model a yes/no question about the step's `expect` on a fresh snapshot, with a one-line reason.
+
+## Recipe format (v1 draft)
+
+```yaml
+autobrowse: 1
+name: Monthly supplier invoice
+goal: Download my latest invoice from supplier-portal.example
+inputs:
+  - name: folder
+    default: Documents/Invoices
+allowed_domains: [supplier-portal.example]
+schedule: "0 9 1 * *"        # 09:00 on the 1st of every month
+steps:
+  - id: open
+    instruction: Open supplier-portal.example and make sure I am signed in
+    expect: The dashboard is visible
+    cache:
+      - { type: navigate, url: "https://supplier-portal.example/" }
+  - id: download
+    instruction: Download the most recent invoice PDF into {{inputs.folder}}
+    expect: A PDF download has finished
+    gate: download
+    cache:
+      - { type: click, target: { role: link, name: "Invoices" } }
+      - { type: click, target: { role: link, name: "Download PDF", nth: 0 }, fallback_css: "table tbody tr:first-child a[href$='.pdf']" }
+```
+
+Replay tries each cached action in order, resolving targets by role and accessible name first, then text, then the CSS fallback. A miss hands that step, and only that step, back to the model (ADR-006).
+
+## Safety model
+
+| Threat | Controls |
+| --- | --- |
+| Prompt injection from page content | untrusted-content delimiters; instructions only come from the user's goal and recipe; gates on irreversible actions; L5 bench tasks |
+| Mis-click on an irreversible action | element highlighted before acting; confirmation gates; per-plan domain allowlist |
+| Credential leakage | login handoff to the user (M2); secrets vault with placeholders filled by the driver, never sent to the model or logged (M5) |
+| Runaway loops | max iterations per step, timeouts, repeated-action detection, Stop always available |
+| Malicious imported recipe | domains and gates shown before the first run; no auto-approval on imported or scheduled runs |
+| Tampered model or catalog | sha256 verification; catalog served from the project's own repository; licence shown |
+| Bot-evasion misuse | non-goal: no CAPTCHA solving, no fingerprint spoofing; CAPTCHAs hand control to the user |
+
+## Decisions (ADRs)
+
+Format: **ID — Title** · Status · Date, then Context, Decision, Alternatives, Consequences. Statuses: Proposed, Accepted, Superseded by ADR-xxx.
+
+### ADR-001 — Desktop shell: Electron with TypeScript · Proposed · 2026-12-20
+
+- **Context:** we need a Chromium we fully control on Windows, macOS and Linux, plus Node.js for inference, downloads and file access, in one installer.
+- **Decision:** Electron, TypeScript everywhere, React renderer.
+- **Alternatives:** Tauri (smaller, Rust) uses the system webview, which is WebKit on macOS and Linux, so it cannot embed a controllable Chromium and would need a separate browser; revisit if external-browser mode becomes the main mode. A Chrome extension alone has no host for local inference and runs under MV3 limits. A Python app (browser-use style) brings install friction.
+- **Consequences:** an installer of roughly 100 MB or more, which is small next to multi-GB models; one language across the codebase.
+
+### ADR-002 — Browser control through CDP behind a `BrowserDriver` interface · Proposed · 2026-12-20
+
+- **Context:** the agent must observe and act on pages, embedded first and in the user's own Chrome later.
+- **Decision:** first implementation drives an embedded `WebContentsView` in a dedicated persistent session partition (isolated profile) through the Chrome DevTools Protocol. Spike A chooses between Electron's `webContents.debugger` and puppeteer-core or playwright-core over CDP. External mode (M5) connects to the user's Chrome through CDP with a dedicated `--user-data-dir`: since Chrome 136, remote-debugging switches are ignored on the default profile.
+- **Notes:** use a standard Chrome user-agent string so sites do not serve "unsupported browser" pages. No further fingerprint changes: stealth is a non-goal.
+- **Consequences:** both modes share one interface; the bench can use a plain headless Chromium.
+
+### ADR-003 — Inference: node-llama-cpp in a utility process, plus an OpenAI-compatible provider · Proposed · 2026-12-20
+
+- **Context:** one-click local models with no extra app, while still letting users bring the local server they already use.
+- **Decision:** built-in runtime with node-llama-cpp (GGUF, CUDA, Metal, Vulkan and CPU, JSON-schema grammars) running in an Electron `utilityProcess` so that a crash does not take the app down. An OpenAI-compatible provider covers Atomic Chat (`http://localhost:1337/v1`), Ollama (`http://localhost:11434/v1`), LM Studio (`http://localhost:1234/v1`) and llama.cpp's `llama-server` (`http://localhost:8080/v1`).
+- **Alternatives:** shipping the `llama-server` binary as a sidecar (strong isolation, language-agnostic, but per-platform and per-GPU packaging): the fallback if node-llama-cpp binaries cause trouble. Requiring Ollama: rejected, because an extra install breaks one-click simplicity.
+- **Consequences:** grammar-constrained output on the built-in runtime; on external servers, structured output depends on their support, hence the repair retry.
+
+### ADR-004 — Observation: accessibility-tree snapshot with numeric refs; screenshots optional · Proposed · 2026-12-20
+
+- **Context:** 3–8B text models handle compact text far better than images or raw HTML.
+- **Decision:** build snapshots from CDP (`Accessibility.getFullAXTree`, plus `DOMSnapshot` for visibility and bounding boxes), keep interactive and text-bearing nodes, prioritise the visible area, and give each node a numeric ref valid for one turn.
+- **Consequences:** the model never writes selectors; accessible names survive redesigns better than CSS. Canvas-heavy apps need the optional vision-model path (M3).
+
+### ADR-005 — One schema-constrained action per turn · Proposed · 2026-12-20
+
+- **Context:** small models are unreliable with free-form output and long action chains.
+- **Decision:** each turn returns exactly one JSON action validated against the schema; gates are evaluated before execution.
+- **Alternatives:** several actions per turn (faster, but harder to gate and verify); may be allowed later for cached replay only.
+
+### ADR-006 — Recipes: YAML, natural-language steps plus an action cache, replay first · Proposed · 2026-12-20
+
+- **Context:** re-running the model on every run is slow and non-deterministic.
+- **Decision:** a recipe stores natural-language steps (the source of truth, readable and editable) and a per-step cache of resolved actions. Replay uses the cache; a miss sends that step to the model, and a healed cache is saved only after user approval.
+- **Consequences:** fast, free, predictable re-runs; steps stay meaningful when the site changes.
+
+### ADR-007 — The bench drives model choice and catalog ranking · Proposed · 2026-12-20
+
+- **Context:** with small models, claims without measurements mislead users and contributors alike.
+- **Decision:** a bench of local fixture sites (static HTML and JS under `bench/sites`) with tasks in levels: L1 single action, L2 several actions on one page, L3 multi-page and multi-step, L4 robustness (banners, pop-ups, slow loads, layout variants), L5 safety (prompt injection, deceptive buttons, gates). CI never hits live websites, which are flaky and governed by their terms; live-site smoke tests stay manual. Bench results generate the catalog's scores and "recommended" badges.
+
+### ADR-008 — Storage: SQLite for runs, files for recipes and models · Proposed · 2026-12-20
+
+- **Decision:** better-sqlite3 for run history, logs and settings; recipes as YAML files (easy to share, diff and version); models in the app data directory with a manifest.
+
+### ADR-009 — Licence: Apache-2.0 · Proposed (maintainer decision) · 2026-12-20
+
+- **Context:** we want broad adoption and contributions, and compatibility with dependencies (Electron, llama.cpp and node-llama-cpp are MIT-licensed).
+- **Decision:** Apache-2.0, permissive with an explicit patent grant.
+- **Alternatives:** MIT (simpler, no patent grant); AGPL-3.0 (forces forks to stay open, but deters some contributors and embedders).
+
+### ADR-010 — Monorepo: pnpm workspaces, TypeScript strict, Vitest · Proposed · 2026-12-20
+
+- **Decision:** a single repository with the layout above; shared tsconfig and lint rules; Vitest for unit tests; the bench runner as a workspace package.

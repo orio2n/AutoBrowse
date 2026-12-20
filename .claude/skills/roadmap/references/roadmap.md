@@ -1,0 +1,160 @@
+# Roadmap
+
+## Why this order
+
+Risk first. The biggest unknown is whether small local models can drive a browser reliably. M0 to M2 answer that question with models the user can already run through an OpenAI-compatible server (Atomic Chat, Ollama, LM Studio), so we do not build a marketplace for an agent that does not work yet. M3 then delivers the one-click experience, and M4 makes automations cheap and durable.
+
+Safety is not a late milestone: each milestone has a **Safety baseline** that applies to all of its items.
+
+## Overview
+
+| # | Milestone | Outcome | Status |
+| --- | --- | --- | --- |
+| M0 | Foundations and spikes | Monorepo, CI, and the three riskiest techniques proven | ⬜ |
+| M1 | First agent loop | One instruction, and the agent acts in the embedded browser until done | ⬜ |
+| M2 | Step-by-step plans | Goal → editable plan → executed and verified step by step | ⬜ |
+| M3 | Local models and marketplace | One-click model download and a built-in runtime, no terminal | ⬜ |
+| M4 | Recipes | Save, replay without the model, self-heal, schedule | ⬜ |
+| M5 | Trust and reach | Secrets vault, hardened safety, external Chrome, CLI and MCP | ⬜ |
+| M6 | v1.0 release | Signed installers, auto-update, docs, translatable UI | ⬜ |
+
+---
+
+## M0 — Foundations and spikes ⬜
+
+**Goal:** a skeleton everyone can build on, and evidence that the riskiest techniques work before we commit to them.
+
+- [ ] Repository: pnpm workspaces, TypeScript strict, ESLint and Prettier, Vitest, layout from `architecture.md` (ADR-010)
+- [ ] CI on GitHub Actions: lint, typecheck and tests on Windows, macOS and Linux
+- [ ] Community files: LICENSE (decide ADR-009), CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md, issue and PR templates
+- [ ] 🔬 Spike A, embedded browser control: an Electron window with a `WebContentsView` in its own session partition; through CDP, navigate, click an element by ref, type text, read URL and title (ADR-001, ADR-002)
+- [ ] 🔬 Spike B, page snapshot: accessibility-tree snapshot with numbered refs for interactive elements; measure its size on 10 real sites; target a median of 3k tokens or less (ADR-004)
+- [ ] 🔬 Spike C, local inference: (a) OpenAI-compatible client against Atomic Chat, Ollama and LM Studio with JSON-schema output; (b) node-llama-cpp in an Electron `utilityProcess`, loading a GGUF on the GPU with grammar-constrained JSON (ADR-003, ADR-005)
+- [ ] Bench skeleton: fixture sites served on localhost, and a runner that records success, steps, time and tokens per model (ADR-007)
+
+**Done when:** `pnpm dev` opens the app with an embedded browser and a prompt box; each spike has a short write-up in `docs/spikes/`; ADR-001 to ADR-005 are Accepted or revised.
+
+**Safety baseline:** the embedded browser uses its own isolated profile, never the user's everyday Chrome profile.
+
+---
+
+## M1 — First agent loop ⬜
+
+**Goal:** prove the observe → decide → act loop with one natural-language instruction.
+
+- [ ] Action schema v1 (`navigate`, `click`, `type`, `select`, `press`, `scroll`, `wait`, `extract`, `ask_user`, `done`, `fail`) as zod schemas exported to JSON Schema
+- [ ] Executor loop with a maximum number of iterations, timeouts, and a retry when a ref has gone stale
+- [ ] Provider: OpenAI-compatible client with a configurable base URL and model, and presets for Atomic Chat, Ollama, LM Studio and llama-server
+- [ ] UI: instruction box, embedded browser, live action log (thought, action, result), Stop button
+- [ ] Highlight the target element before each action, so the user sees what is about to be clicked
+- [ ] Bench L1 (a single action) and L2 (several actions on one page): at least 15 tasks
+
+**Done when:** L1 ≥ 80 % and L2 ≥ 60 % with a 7–8B instruct model on reference hardware; any run stops within one second of pressing Stop.
+
+**Safety baseline:** page content is wrapped and labelled as untrusted in every prompt; the agent pauses for confirmation before form submits, downloads, and clicks whose label suggests buy, pay, send, delete or publish (heuristic v1); Stop is always reachable.
+
+---
+
+## M2 — Step-by-step plans ⬜
+
+**Goal:** the heart of the product: a goal becomes successive instructions that the user controls.
+
+- [ ] Planner: goal → ordered natural-language steps, each with an expected outcome, plus the inputs and domains the plan needs
+- [ ] Plan editor: edit, reorder, insert and delete steps, before and during a run
+- [ ] Step executor: runs the M1 loop scoped to one step, then verifies that step's expected outcome
+- [ ] Run controls: pause, resume, retry step, skip step, run from step N
+- [ ] Variables: steps output named values (`{{steps.find_total.total}}`) and use inputs (`{{inputs.email}}`)
+- [ ] `ask_user`: the agent asks a question mid-run and continues with the answer
+- [ ] Login handoff: when a sign-in is needed, the agent pauses and the user signs in in the embedded browser; the session persists in the isolated profile
+- [ ] Run history in SQLite: steps, actions, results and screenshots of every run (ADR-008)
+- [ ] Bench L3 (multi-page, multi-step) and L4 (robustness: cookie banners, pop-ups, slow loads, layout variants)
+
+**Done when:** L3 ≥ 50 % and L4 ≥ 50 %; a user can fix a failing step by rewording it and rerun from that step.
+
+**Safety baseline:** each plan has a domain allowlist, inferred from the goal and shown to the user; navigating outside it asks first. Cookie banners are answered with the most privacy-preserving choice unless the user says otherwise.
+
+---
+
+## M3 — Local models and marketplace ⬜
+
+**Goal:** the Atomic Chat-style experience: no terminal and no other app needed.
+
+- [ ] Hardware detection: RAM, GPU, VRAM, backend (CUDA, Metal, Vulkan, CPU), free disk space
+- [ ] Curated catalog (`catalog/models.json`): models validated on the bench, with size, quantization, context length, licence, sha256, bench scores and minimum hardware
+- [ ] "Recommended for your PC": the best bench score that fits in memory with headroom for the context
+- [ ] Hugging Face search for any GGUF (marked "not validated"), with a quantization picker
+- [ ] Downloader: resumable, sha256-verified, disk-space checked, with progress and cancel
+- [ ] Model manager: installed models, disk usage, delete, set default
+- [ ] Built-in runtime: node-llama-cpp in a `utilityProcess`, automatic GPU backend selection, crash isolation and restart (ADR-003)
+- [ ] Onboarding wizard: hardware check → recommended model → download → demo task on a bundled fixture page
+- [ ] 🔬 Vision models (optional): VLM support (GGUF + mmproj) for screenshot reasoning on canvas-heavy pages
+
+**Done when:** on fresh Windows, macOS and Linux machines, a non-developer goes from installer to a successful demo task with no terminal and no other app; catalog rankings come from bench results.
+
+**Safety baseline:** catalog and model files are integrity-checked; a model's licence is shown before download.
+
+---
+
+## M4 — Recipes ⬜
+
+**Goal:** an automation that worked once keeps working, cheaply.
+
+- [ ] Recipe format v1 in YAML (draft in `architecture.md`): goal, inputs, steps, action cache, allowed domains, schedule (ADR-006)
+- [ ] Save a successful run as a recipe; import and export `.autobrowse.yaml` files
+- [ ] Deterministic replay: cached actions (role and accessible name, then text, then CSS fallback) replayed with no model call
+- [ ] Self-healing: on a cache miss, fall back to the model for that step only, show the change, update the cache after user approval
+- [ ] Parameters: run a recipe with different inputs, including one run per row of a CSV file
+- [ ] Scheduler: cron-like schedules while the app runs in the tray, a missed-run policy, desktop notifications
+- [ ] Outputs: extracted data to CSV or JSON files, downloads to a chosen folder
+
+**Done when:** replaying a recipe on an unchanged fixture makes 0 model calls and succeeds every time; on a modified fixture it heals the broken step and asks for approval; a scheduled recipe runs unattended up to its first confirmation gate.
+
+**Safety baseline:** scheduled runs never auto-approve a gate: they pause and notify. An imported recipe shows its domains and gates before its first run.
+
+---
+
+## M5 — Trust and reach ⬜
+
+**Goal:** safe enough for sensitive accounts, and reachable from other tools.
+
+- [ ] Secrets vault (Electron `safeStorage`, backed by the OS keychain); `{{secret:name}}` placeholders filled by the browser driver, never shown to the model or written to logs
+- [ ] Safety bench L5: prompt-injection pages, deceptive buttons, exfiltration attempts
+- [ ] Audit log: every action with timestamp, URL and screenshot; exportable
+- [ ] Per-site permissions UI: allowed, ask, blocked
+- [ ] External browser mode: drive the user's own Chrome through CDP, with a dedicated profile (ADR-002)
+- [ ] CLI: `autobrowse run recipe.autobrowse.yaml --inputs contacts.csv`
+- [ ] 🔬 MCP server exposing "run recipe" and "run goal" to other local agents (Claude Desktop, Cline and others)
+
+**Done when:** L5 = 100 % with the default model; an automated check proves secrets never appear in prompts, logs or bench traces.
+
+**Safety baseline:** the CLI and MCP entry points go through the same gates and allowlists as the UI; a gate reached without a human present pauses the run.
+
+---
+
+## M6 — v1.0 release ⬜
+
+**Goal:** something anyone can install and trust.
+
+- [ ] Installers: Windows (NSIS, signed), macOS (dmg, signed and notarized), Linux (AppImage and deb)
+- [ ] Auto-update with signed releases, opt-out
+- [ ] UI in English, with every string externalised (i18n) so the community can add translations
+- [ ] Documentation site: getting started, writing good goals, recipes, providers, safety model, FAQ
+- [ ] Accessibility pass on the UI (keyboard navigation, screen readers)
+- [ ] Resource use: low idle memory, model unloaded when idle
+
+**Done when:** v1.0.0 is on GitHub Releases and the success metrics in `vision.md` are met.
+
+---
+
+## Later (post-1.0 ideas, unordered)
+
+- Community recipe gallery: signed, reviewed, with required domains and gates shown before install
+- Demonstration mode: do a task once by hand, and AutoBrowse turns it into natural-language steps
+- Chrome extension front-end that talks to the local app
+- Multiple tabs and parallel steps
+- Voice goals through local speech-to-text
+- Shared recipes for teams, self-hosted
+
+## Changelog
+
+- 2026-12-20: initial roadmap.
