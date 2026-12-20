@@ -1,0 +1,9 @@
+node_modules/
+dist/
+out/
+coverage/
+bench/results/
+package-lock.json
+# Hand-written docs and fixture pages keep their own formatting
+*.md
+bench/sites/

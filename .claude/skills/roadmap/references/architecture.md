@@ -213,6 +213,8 @@ Format: **ID — Title** · Status · Date, then Context, Decision, Alternatives
 - **Decision:** Apache-2.0, permissive with an explicit patent grant.
 - **Alternatives:** MIT (simpler, no patent grant); AGPL-3.0 (forces forks to stay open, but deters some contributors and embedders).
 
-### ADR-010 — Monorepo: pnpm workspaces, TypeScript strict, Vitest · Proposed · 2026-12-20
+### ADR-010 — Monorepo: npm workspaces, TypeScript strict, Vitest · Accepted · 2026-12-20
 
-- **Decision:** a single repository with the layout above; shared tsconfig and lint rules; Vitest for unit tests; the bench runner as a workspace package.
+- **Decision:** a single repository with the layout above; npm workspaces; shared tsconfig and lint rules; Vitest for unit tests; the bench runner as a workspace package. Internal packages export their TypeScript sources directly (`"exports": "./src/index.ts"`): Vite, Vitest and tsx compile them, so there is no per-package build step.
+- **Revised from pnpm (2026-12-20):** npm ships with Node, so contributors need no extra tool, and a hoisted `node_modules` avoids the symlink issues Electron packaging and native modules (node-llama-cpp) have with pnpm.
+- **Pinned:** TypeScript 6.0.x, because typescript-eslint does not support TypeScript 7 yet.

@@ -10,7 +10,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 | # | Milestone | Outcome | Status |
 | --- | --- | --- | --- |
-| M0 | Foundations and spikes | Monorepo, CI, and the three riskiest techniques proven | ⬜ |
+| M0 | Foundations and spikes | Monorepo, CI, and the three riskiest techniques proven | 🟡 |
 | M1 | First agent loop | One instruction, and the agent acts in the embedded browser until done | ⬜ |
 | M2 | Step-by-step plans | Goal → editable plan → executed and verified step by step | ⬜ |
 | M3 | Local models and marketplace | One-click model download and a built-in runtime, no terminal | ⬜ |
@@ -20,11 +20,11 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 ---
 
-## M0 — Foundations and spikes ⬜
+## M0 — Foundations and spikes 🟡
 
 **Goal:** a skeleton everyone can build on, and evidence that the riskiest techniques work before we commit to them.
 
-- [ ] Repository: pnpm workspaces, TypeScript strict, ESLint and Prettier, Vitest, layout from `architecture.md` (ADR-010)
+- [x] Repository: npm workspaces, TypeScript strict, ESLint and Prettier, Vitest, layout from `architecture.md` (ADR-010)
 - [ ] CI on GitHub Actions: lint, typecheck and tests on Windows, macOS and Linux
 - [ ] Community files: LICENSE (decide ADR-009), CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md, issue and PR templates
 - [ ] 🔬 Spike A, embedded browser control: an Electron window with a `WebContentsView` in its own session partition; through CDP, navigate, click an element by ref, type text, read URL and title (ADR-001, ADR-002)
@@ -32,7 +32,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - [ ] 🔬 Spike C, local inference: (a) OpenAI-compatible client against Atomic Chat, Ollama and LM Studio with JSON-schema output; (b) node-llama-cpp in an Electron `utilityProcess`, loading a GGUF on the GPU with grammar-constrained JSON (ADR-003, ADR-005)
 - [ ] Bench skeleton: fixture sites served on localhost, and a runner that records success, steps, time and tokens per model (ADR-007)
 
-**Done when:** `pnpm dev` opens the app with an embedded browser and a prompt box; each spike has a short write-up in `docs/spikes/`; ADR-001 to ADR-005 are Accepted or revised.
+**Done when:** `npm run dev` opens the app with an embedded browser and a prompt box; each spike has a short write-up in `docs/spikes/`; ADR-001 to ADR-005 are Accepted or revised.
 
 **Safety baseline:** the embedded browser uses its own isolated profile, never the user's everyday Chrome profile.
 

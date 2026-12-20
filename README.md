@@ -81,7 +81,7 @@ The full design and its decision records live in [`.claude/skills/roadmap/refere
 
 | # | Milestone | Outcome | Status |
 | --- | --- | --- | --- |
-| M0 | Foundations and spikes | Monorepo, CI, and the three riskiest techniques proven | ⬜ |
+| M0 | Foundations and spikes | Monorepo, CI, and the three riskiest techniques proven | 🟡 |
 | M1 | First agent loop | One instruction, and the agent acts in the embedded browser until done | ⬜ |
 | M2 | Step-by-step plans | Goal → editable plan → executed and verified step by step | ⬜ |
 | M3 | Local models and marketplace | One-click model download and a built-in runtime, no terminal | ⬜ |
