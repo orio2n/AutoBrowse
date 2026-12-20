@@ -1,0 +1,146 @@
+import { KEY_NAMES } from '@autobrowse/browser';
+import { z } from 'zod';
+
+/**
+ * Action schema v1 (ADR-005): the model returns exactly one of these per turn, constrained by the
+ * JSON schema generated below. Keep descriptions short and concrete: they end up in the prompt.
+ */
+
+const ref = z.number().int().min(0).describe('The [number] of the element in the page snapshot');
+
+export const navigateAction = z.object({
+  type: z.literal('navigate'),
+  url: z.string().min(1).describe('Absolute URL to open'),
+});
+
+export const clickAction = z.object({
+  type: z.literal('click'),
+  ref,
+});
+
+export const typeAction = z.object({
+  type: z.literal('type'),
+  ref,
+  text: z.string().describe('Text to type; replaces the current value'),
+  submit: z.boolean().optional().describe('Press Enter after typing'),
+});
+
+export const selectAction = z.object({
+  type: z.literal('select'),
+  ref,
+  value: z.string().describe('Visible label or value of the option to choose'),
+});
+
+export const pressAction = z.object({
+  type: z.literal('press'),
+  key: z.enum(KEY_NAMES),
+});
+
+export const scrollAction = z.object({
+  type: z.literal('scroll'),
+  direction: z.enum(['up', 'down']),
+  ref: ref.optional().describe('Scrollable element; omit to scroll the page'),
+});
+
+export const waitAction = z.object({
+  type: z.literal('wait'),
+  text: z.string().optional().describe('Wait until this text appears'),
+  seconds: z.number().min(0.5).max(30).describe('Maximum time to wait'),
+});
+
+export const extractAction = z.object({
+  type: z.literal('extract'),
+  instruction: z.string().min(1).describe('What information to collect from the page'),
+});
+
+export const askUserAction = z.object({
+  type: z.literal('ask_user'),
+  question: z.string().min(1),
+});
+
+export const doneAction = z.object({
+  type: z.literal('done'),
+  result: z.string().describe('Short summary of what was achieved, or the requested answer'),
+});
+
+export const failAction = z.object({
+  type: z.literal('fail'),
+  reason: z.string().min(1),
+});
+
+export const action = z.discriminatedUnion('type', [
+  navigateAction,
+  clickAction,
+  typeAction,
+  selectAction,
+  pressAction,
+  scrollAction,
+  waitAction,
+  extractAction,
+  askUserAction,
+  doneAction,
+  failAction,
+]);
+
+export type Action = z.infer<typeof action>;
+export type ActionType = Action['type'];
+
+/** One model turn: a short reasoning note, then one action. */
+export const decision = z.object({
+  thought: z.string().describe('One or two sentences: what you see and why you act'),
+  action,
+});
+
+export type Decision = z.infer<typeof decision>;
+
+/** JSON Schema of a decision, for grammar-constrained or `response_format` generation. */
+export function decisionJsonSchema(): Record<string, unknown> {
+  return z.toJSONSchema(decision, { target: 'draft-7' }) as Record<string, unknown>;
+}
+
+/** Actions that touch the page, as opposed to control actions the agent loop handles itself. */
+export const BROWSER_ACTION_TYPES = [
+  'navigate',
+  'click',
+  'type',
+  'select',
+  'press',
+  'scroll',
+  'wait',
+] as const satisfies readonly ActionType[];
+
+export type BrowserAction = Extract<Action, { type: (typeof BROWSER_ACTION_TYPES)[number] }>;
+
+export function isBrowserAction(value: Action): value is BrowserAction {
+  return (BROWSER_ACTION_TYPES as readonly string[]).includes(value.type);
+}
+
+/** One-line, human-readable description of an action for logs and the run view. */
+export function describeAction(value: Action): string {
+  switch (value.type) {
+    case 'navigate':
+      return `Open ${value.url}`;
+    case 'click':
+      return `Click [${value.ref}]`;
+    case 'type':
+      return `Type "${value.text}" into [${value.ref}]${value.submit ? ' and press Enter' : ''}`;
+    case 'select':
+      return `Choose "${value.value}" in [${value.ref}]`;
+    case 'press':
+      return `Press ${value.key}`;
+    case 'scroll':
+      return `Scroll ${value.direction}${value.ref === undefined ? '' : ` in [${value.ref}]`}`;
+    case 'wait':
+      return value.text
+        ? `Wait up to ${value.seconds}s for "${value.text}"`
+        : `Wait ${value.seconds}s`;
+    case 'extract':
+      return `Extract: ${value.instruction}`;
+    case 'ask_user':
+      return `Ask: ${value.question}`;
+    case 'done':
+      return `Done: ${value.result}`;
+    case 'fail':
+      return `Give up: ${value.reason}`;
+  }
+}

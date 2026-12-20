@@ -42,7 +42,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 **Goal:** prove the observe → decide → act loop with one natural-language instruction.
 
-- [ ] Action schema v1 (`navigate`, `click`, `type`, `select`, `press`, `scroll`, `wait`, `extract`, `ask_user`, `done`, `fail`) as zod schemas exported to JSON Schema
+- [x] Action schema v1 (`navigate`, `click`, `type`, `select`, `press`, `scroll`, `wait`, `extract`, `ask_user`, `done`, `fail`) as zod schemas exported to JSON Schema
 - [ ] Executor loop with a maximum number of iterations, timeouts, and a retry when a ref has gone stale
 - [ ] Provider: OpenAI-compatible client with a configurable base URL and model, and presets for Atomic Chat, Ollama, LM Studio and llama-server
 - [ ] UI: instruction box, embedded browser, live action log (thought, action, result), Stop button

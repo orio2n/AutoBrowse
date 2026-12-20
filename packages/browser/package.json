@@ -1,0 +1,16 @@
+{
+  "name": "@autobrowse/browser",
+  "version": "0.0.0",
+  "private": true,
+  "description": "BrowserDriver interface, page snapshots and Chrome DevTools Protocol drivers.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@autobrowse/shared": "*"
+  }
+}

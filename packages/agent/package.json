@@ -1,0 +1,18 @@
+{
+  "name": "@autobrowse/agent",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Action schema, safety gates, planner and step executor. Depends on interfaces, never on Electron.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@autobrowse/browser": "*",
+    "@autobrowse/shared": "*",
+    "zod": "^4.6.7"
+  }
+}
