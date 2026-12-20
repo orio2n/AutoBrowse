@@ -1,0 +1,241 @@
+import { estimateTokens, truncate } from '@autobrowse/shared';
+import type { SnapshotElement } from './types';
+
+/**
+ * Page snapshot builder (ADR-004): turns Chrome's accessibility tree into a compact, indented text
+ * that a 3–8B model can read, with a `[ref]` on every element it can act on.
+ *
+ * Pure function over CDP `Accessibility.getFullAXTree` output, so it is unit-tested without a browser.
+ */
+
+/** Subset of CDP's `Accessibility.AXValue` we rely on. */
+export interface AXValue {
+  type: string;
+  value?: unknown;
+}
+
+/** Subset of CDP's `Accessibility.AXNode` we rely on. */
+export interface AXNode {
+  nodeId: string;
+  ignored: boolean;
+  role?: AXValue;
+  name?: AXValue;
+  value?: AXValue;
+  properties?: { name: string; value: AXValue }[];
+  parentId?: string;
+  childIds?: string[];
+  backendDOMNodeId?: number;
+}
+
+/** Roles the agent can act on. They get a ref. */
+const INTERACTIVE_ROLES = new Set([
+  'button',
+  'link',
+  'textbox',
+  'searchbox',
+  'combobox',
+  'listbox',
+  'option',
+  'checkbox',
+  'radio',
+  'switch',
+  'slider',
+  'spinbutton',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'tab',
+  'treeitem',
+]);
+
+/** Interactive roles whose children only repeat their name, so we do not descend into them. */
+const LEAF_INTERACTIVE_ROLES = new Set([
+  'button',
+  'link',
+  'textbox',
+  'searchbox',
+  'checkbox',
+  'radio',
+  'switch',
+  'slider',
+  'spinbutton',
+  'option',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'tab',
+]);
+
+/** Containers worth showing because they give structure the model needs. */
+const CONTAINER_ROLES = new Set([
+  'dialog',
+  'alertdialog',
+  'alert',
+  'status',
+  'form',
+  'navigation',
+  'main',
+  'search',
+  'table',
+  'row',
+  'list',
+  'menu',
+  'menubar',
+  'tablist',
+  'radiogroup',
+]);
+
+/** Containers whose name already contains all their text (Chrome builds row names from cells). */
+const NAME_HOLDS_TEXT_ROLES = new Set(['row', 'heading']);
+
+const TEXT_ROLES = new Set(['StaticText', 'text']);
+const SKIPPED_ROLES = new Set(['InlineTextBox', 'LineBreak']);
+
+/** Boolean states worth telling the model about. */
+const STATE_PROPERTIES = [
+  'checked',
+  'selected',
+  'expanded',
+  'pressed',
+  'disabled',
+  'required',
+  'focused',
+];
+
+export interface BuildSnapshotOptions {
+  /** Stop adding lines past this many characters (about 4 characters per token). */
+  maxChars?: number;
+  /** Longest name or text kept per line. */
+  maxNameLength?: number;
+}
+
+export interface BuiltSnapshot {
+  text: string;
+  elements: Map<number, SnapshotElement>;
+  tokens: number;
+  /** Lines dropped because of `maxChars`. */
+  omittedLines: number;
+}
+
+function stringValue(value: AXValue | undefined): string {
+  if (!value || value.value === undefined || value.value === null) return '';
+  return String(value.value).replace(/\s+/g, ' ').trim();
+}
+
+function propertyValue(node: AXNode, name: string): unknown {
+  return node.properties?.find((p) => p.name === name)?.value.value;
+}
+
+function quote(text: string, max: number): string {
+  return JSON.stringify(truncate(text, max));
+}
+
+function describeStates(node: AXNode): string {
+  const parts: string[] = [];
+  for (const name of STATE_PROPERTIES) {
+    const value = propertyValue(node, name);
+    if (value === true || value === 'true') parts.push(name);
+    else if (value === 'mixed') parts.push(`${name}=mixed`);
+    else if (name === 'checked' && (value === false || value === 'false')) parts.push('unchecked');
+  }
+  return parts.length > 0 ? ` (${parts.join(', ')})` : '';
+}
+
+export function buildSnapshot(nodes: AXNode[], options: BuildSnapshotOptions = {}): BuiltSnapshot {
+  const maxChars = options.maxChars ?? 12_000;
+  const maxName = options.maxNameLength ?? 120;
+  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+  const root = nodes.find((n) => !n.parentId) ?? nodes[0];
+
+  const lines: string[] = [];
+  const elements = new Map<number, SnapshotElement>();
+  let nextRef = 1;
+  let chars = 0;
+  let omittedLines = 0;
+  let lastText = '';
+
+  const emit = (depth: number, line: string): void => {
+    const full = `${'  '.repeat(depth)}${line}`;
+    if (chars + full.length + 1 > maxChars) {
+      omittedLines += 1;
+      return;
+    }
+    lines.push(full);
+    chars += full.length + 1;
+  };
+
+  const visit = (node: AXNode | undefined, depth: number, suppressText: boolean): void => {
+    if (!node) return;
+    const children = (node.childIds ?? []).map((id) => byId.get(id));
+    const role = stringValue(node.role);
+
+    if (node.ignored || SKIPPED_ROLES.has(role)) {
+      if (!SKIPPED_ROLES.has(role)) for (const child of children) visit(child, depth, suppressText);
+      return;
+    }
+
+    const name = stringValue(node.name);
+
+    if (TEXT_ROLES.has(role)) {
+      // Skip text already carried by an ancestor's name, and immediate repeats.
+      if (!suppressText && name && name !== lastText) {
+        emit(depth, `text ${quote(name, maxName * 2)}`);
+        lastText = name;
+      }
+      return;
+    }
+
+    if (INTERACTIVE_ROLES.has(role) && node.backendDOMNodeId !== undefined) {
+      const ref = nextRef++;
+      const value = stringValue(node.value);
+      const element: SnapshotElement = { ref, role, name, backendNodeId: node.backendDOMNodeId };
+      if (value) element.value = value;
+      elements.set(ref, element);
+      const valuePart =
+        role === 'textbox' || role === 'searchbox' || role === 'combobox' || role === 'spinbutton'
+          ? ` value=${quote(value, maxName)}`
+          : '';
+      emit(depth, `[${ref}] ${role} ${quote(name, maxName)}${valuePart}${describeStates(node)}`);
+      lastText = name;
+      if (!LEAF_INTERACTIVE_ROLES.has(role)) {
+        for (const child of children) visit(child, depth + 1, true);
+      }
+      return;
+    }
+
+    if (role === 'heading') {
+      const level = propertyValue(node, 'level');
+      emit(depth, `heading${level ? ` ${String(level)}` : ''} ${quote(name, maxName)}`);
+      lastText = name;
+      for (const child of children) visit(child, depth + 1, true);
+      return;
+    }
+
+    if (role === 'image' || role === 'img') {
+      if (name) emit(depth, `image ${quote(name, maxName)}`);
+      return;
+    }
+
+    if (CONTAINER_ROLES.has(role)) {
+      emit(depth, name ? `${role} ${quote(name, maxName)}` : role);
+      const holdsText = NAME_HOLDS_TEXT_ROLES.has(role) && name !== '';
+      for (const child of children) visit(child, depth + 1, suppressText || holdsText);
+      return;
+    }
+
+    // Generic wrappers (div, span, paragraph, cell...) add no information: flatten them.
+    for (const child of children) visit(child, depth, suppressText);
+  };
+
+  if (root) {
+    // The root web area's name is the page title, shown separately by the driver.
+    for (const id of root.childIds ?? []) visit(byId.get(id), 0, false);
+  }
+
+  if (omittedLines > 0) {
+    lines.push(`… ${omittedLines} more lines not shown. Scroll or narrow the task to see them.`);
+  }
+
+  const text = lines.join('\n');
+  return { text, elements, tokens: estimateTokens(text), omittedLines };
+}

@@ -12,5 +12,8 @@
   },
   "dependencies": {
     "@autobrowse/shared": "*"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
   }
 }
