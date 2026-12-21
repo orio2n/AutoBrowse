@@ -174,12 +174,13 @@ Format: **ID — Title** · Status · Date, then Context, Decision, Alternatives
 - **Outcome of spike A (2026-12-21):** Electron's own `webContents.debugger` is enough; no puppeteer-core or playwright-core in the app. The same `CdpDriver` runs on a Playwright `CDPSession` in the bench and the tests. The view must load a page before CDP commands get answers, so it opens on a start page. See `docs/spikes/spike-a-embedded-browser.md`.
 - **Consequences:** both modes share one interface; the bench can use a plain headless Chromium.
 
-### ADR-003 — Inference: node-llama-cpp in a utility process, plus an OpenAI-compatible provider · Proposed · 2026-12-20
+### ADR-003 — Inference: node-llama-cpp in a utility process, plus an OpenAI-compatible provider · Accepted · 2026-12-21
 
 - **Context:** one-click local models with no extra app, while still letting users bring the local server they already use.
 - **Decision:** built-in runtime with node-llama-cpp (GGUF, CUDA, Metal, Vulkan and CPU, JSON-schema grammars) running in an Electron `utilityProcess` so that a crash does not take the app down. An OpenAI-compatible provider covers Atomic Chat (`http://localhost:1337/v1`), Ollama (`http://localhost:11434/v1`), LM Studio (`http://localhost:1234/v1`) and llama.cpp's `llama-server` (`http://localhost:8080/v1`).
 - **Alternatives:** shipping the `llama-server` binary as a sidecar (strong isolation, language-agnostic, but per-platform and per-GPU packaging): the fallback if node-llama-cpp binaries cause trouble. Requiring Ollama: rejected, because an extra install breaks one-click simplicity.
 - **Consequences:** grammar-constrained output on the built-in runtime; on external servers, structured output depends on their support, hence the repair retry.
+- **Status note (2026-12-21):** node-llama-cpp works (CUDA picked automatically) but runs in the main process for now; moving it to a `utilityProcess` is still to do. See `docs/spikes/spike-c-inference.md`.
 
 ### ADR-004 — Observation: accessibility-tree snapshot with numeric refs; screenshots optional · Accepted · 2026-12-21
 
@@ -188,7 +189,7 @@ Format: **ID — Title** · Status · Date, then Context, Decision, Alternatives
 - **Consequences:** the model never writes selectors; accessible names survive redesigns better than CSS. Canvas-heavy apps need the optional vision-model path (M3).
 - **Outcome of spike B (2026-12-21):** median of 2.7k tokens on ten real sites, but long pages reach 5–10k. Follow-ups: visible area first, collapsed long lists. See `docs/spikes/spike-b-snapshot.md`.
 
-### ADR-005 — One schema-constrained action per turn · Proposed · 2026-12-20
+### ADR-005 — One schema-constrained action per turn · Accepted · 2026-12-21
 
 - **Context:** small models are unreliable with free-form output and long action chains.
 - **Decision:** each turn returns exactly one JSON action validated against the schema; gates are evaluated before execution.

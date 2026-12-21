@@ -28,6 +28,7 @@ describe('action schema', () => {
 
   it('parses a full decision', () => {
     const parsed = decision.parse({
+      progress: 'Nothing yet.',
       thought: 'Search box is [7].',
       action: { type: 'click', ref: 7 },
     });

@@ -77,10 +77,8 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
   };
   const record = (entry: HistoryEntry) => {
     const previous = history.at(-1);
-    repeats =
-      previous && previous.description === entry.description && previous.message === entry.message
-        ? repeats + 1
-        : 1;
+    // Count the same action in a row, whatever it returned: retrying it is rarely progress.
+    repeats = previous && previous.description === entry.description ? repeats + 1 : 1;
     history.push(entry);
     emit({ type: 'outcome', step, ok: entry.ok, message: entry.message });
   };
@@ -103,7 +101,14 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
       const { value, responses } = await chatJson<Decision>(
         provider,
         {
-          messages: renderTurn({ goal, page: snapshot.text, history, note }),
+          messages: renderTurn({
+            goal,
+            page: snapshot.text,
+            location: `${snapshot.title || '(untitled)'} — ${snapshot.url}`,
+            elementCount: snapshot.elements.size,
+            history,
+            note,
+          }),
           jsonSchema: schema,
           maxTokens: 400,
           ...(signal ? { signal } : {}),
@@ -156,6 +161,18 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
       }
 
       if (!isBrowserAction(action)) continue;
+
+      // An action that already ran twice in a row without effect is not run a third time.
+      const last = history.at(-1);
+      if (repeats >= 2 && last?.description === description && /same address/.test(last.message)) {
+        record({
+          description,
+          ok: false,
+          message:
+            'Not done: this exact action already ran twice and changed nothing. Choose a different action, or reply done if the goal is already achieved.',
+        });
+        continue;
+      }
       const ref = 'ref' in action ? action.ref : undefined;
       const target = ref === undefined ? undefined : driver.element(ref);
       if (ref !== undefined && !target) {
@@ -185,9 +202,18 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
         await new Promise((resolve) => setTimeout(resolve, 300));
       }
 
+      const before = await driver.currentUrl().catch(() => '');
       const outcome = await executeAction(driver, action);
       await driver.highlight(null).catch(() => undefined);
-      record({ description, ok: outcome.ok, message: outcome.message });
+      // Tell the model what changed: small models often miss that a click opened something.
+      const after = await driver.currentUrl().catch(() => '');
+      const change =
+        outcome.ok && action.type !== 'navigate'
+          ? after && after !== before
+            ? ` → the page is now ${after}`
+            : ' → same address'
+          : '';
+      record({ description, ok: outcome.ok, message: `${outcome.message}${change}` });
     }
     return finish('max-steps', `Stopped after ${maxSteps} steps without finishing`);
   } catch (error) {

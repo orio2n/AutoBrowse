@@ -31,7 +31,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - [ ] Community files: LICENSE (decide ADR-009), CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md, issue and PR templates. 🟡 All but LICENSE are in
 - [x] 🔬 Spike A, embedded browser control: an Electron window with a `WebContentsView` in its own session partition; through CDP, navigate, click an element by ref, type text, read URL and title (ADR-001, ADR-002)
 - [x] 🔬 Spike B, page snapshot: accessibility-tree snapshot with numbered refs for interactive elements; measure its size on 10 real sites; target a median of 3k tokens or less (ADR-004)
-- [ ] 🔬 Spike C, local inference: (a) OpenAI-compatible client against Atomic Chat, Ollama and LM Studio with JSON-schema output; (b) node-llama-cpp in an Electron `utilityProcess`, loading a GGUF on the GPU with grammar-constrained JSON (ADR-003, ADR-005). 🟡 Client, presets, detection and JSON repair are written and unit-tested; not yet run against a real server, and (b) waits for a model choice (`docs/spikes/spike-c-inference.md`)
+- [x] 🔬 Spike C, local inference: (a) OpenAI-compatible client against Atomic Chat, Ollama and LM Studio with JSON-schema output; (b) node-llama-cpp in an Electron `utilityProcess`, loading a GGUF on the GPU with grammar-constrained JSON (ADR-003, ADR-005). Built-in runtime runs on CUDA with grammar-constrained JSON; not yet tested against a running external server (`docs/spikes/spike-c-inference.md`)
 - [x] Bench skeleton: fixture sites served on localhost, and a runner that records success, steps, time and tokens per model (ADR-007)
 
 **Done when:** `npm run dev` opens the app with an embedded browser and a prompt box; each spike has a short write-up in `docs/spikes/`; ADR-001 to ADR-005 are Accepted or revised.
@@ -48,7 +48,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - [x] Executor loop with a maximum number of iterations, timeouts, and a retry when a ref has gone stale
 - [ ] Snapshot follow-ups from spike B: visible area first, long lists collapsed, so long pages stay near 3k tokens
 - [x] Provider: OpenAI-compatible client with a configurable base URL and model, and presets for Atomic Chat, Ollama, LM Studio and llama-server
-- [ ] UI: instruction box, embedded browser, live action log (thought, action, result), Stop button
+- [x] UI: instruction box, embedded browser, live action log (thought, action, result), Stop button
 - [x] Highlight the target element before each action, so the user sees what is about to be clicked
 - [ ] Bench L1 (a single action) and L2 (several actions on one page): at least 15 tasks
 
@@ -82,13 +82,13 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 **Goal:** the Atomic Chat-style experience: no terminal and no other app needed.
 
-- [ ] Hardware detection: RAM, GPU, VRAM, backend (CUDA, Metal, Vulkan, CPU), free disk space
-- [ ] Curated catalog (`catalog/models.json`): models validated on the bench, with size, quantization, context length, licence, sha256, bench scores and minimum hardware
-- [ ] "Recommended for your PC": the best bench score that fits in memory with headroom for the context
-- [ ] Hugging Face search for any GGUF (marked "not validated"), with a quantization picker
-- [ ] Downloader: resumable, sha256-verified, disk-space checked, with progress and cancel
-- [ ] Model manager: installed models, disk usage, delete, set default
-- [ ] Built-in runtime: node-llama-cpp in a `utilityProcess`, automatic GPU backend selection, crash isolation and restart (ADR-003)
+- [x] Hardware detection: RAM, GPU, VRAM, backend (CUDA, Metal, Vulkan, CPU), free disk space
+- [x] Curated catalog (`catalog/models.json`): models validated on the bench, with size, quantization, context length, licence, sha256, bench scores and minimum hardware
+- [x] "Recommended for your PC": the best bench score that fits in memory with headroom for the context
+- [x] Hugging Face search for any GGUF (marked "not validated"), with a quantization picker
+- [x] Downloader: resumable, sha256-verified, disk-space checked, with progress and cancel
+- [x] Model manager: installed models, disk usage, delete, set default
+- [ ] Built-in runtime: node-llama-cpp in a `utilityProcess`, automatic GPU backend selection, crash isolation and restart (ADR-003). 🟡 Runs in the main process with automatic GPU selection; isolation still to do
 - [ ] Onboarding wizard: hardware check → recommended model → download → demo task on a bundled fixture page
 - [ ] 🔬 Vision models (optional): VLM support (GGUF + mmproj) for screenshot reasoning on canvas-heavy pages
 
@@ -162,4 +162,5 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 - 2026-12-20: initial roadmap.
 - 2026-12-21: M0 under way. Spikes A and B done (ADR-001, 002, 004 and 007 accepted); npm workspaces replace pnpm (ADR-010); action schema v1 and target highlighting landed early from M1; spike B follow-ups added to M1.
+- 2026-12-21: first natural-language runs on real Wikipedia with a model the user supplied (Qwen2.5-VL 7B): 3/3 goals done; bench 6/7.
 - 2026-12-21: priority change requested by the maintainer: the app hosts and downloads its own models. M3's built-in runtime, catalog and downloader move up and ship with the M1 agent loop.

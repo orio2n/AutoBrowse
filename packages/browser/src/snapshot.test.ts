@@ -112,4 +112,21 @@ describe('buildSnapshot', () => {
     const nodes = tree(node('button', 'Ghost', [], { backendDOMNodeId: undefined }));
     expect(buildSnapshot(nodes).elements.size).toBe(0);
   });
+
+  it('marks links that are pictures, and names them after the picture', () => {
+    const nodes = tree(
+      node('link', 'Blason de Lyon', [node('image', 'Blason de Lyon')]),
+      node('link', '', [node('generic', '', [node('image', 'Vue de Fourvière')])]),
+      node('link', 'Histoire'),
+    );
+    const snapshot = buildSnapshot(nodes);
+    expect(snapshot.text).toBe(
+      [
+        '[1] link "Blason de Lyon" (image)',
+        '[2] link "Vue de Fourvière" (image)',
+        '[3] link "Histoire"',
+      ].join('\n'),
+    );
+    expect(snapshot.elements.get(2)?.name).toBe('Vue de Fourvière');
+  });
 });

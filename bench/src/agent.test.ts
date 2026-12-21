@@ -30,13 +30,17 @@ function fakeModel(rules: Rule[]): LlmProvider & { calls: number } {
         const action = rule(page, goal, history);
         if (action)
           return {
-            content: JSON.stringify({ thought: 'rule', action }),
+            content: JSON.stringify({ progress: '', thought: 'rule', action }),
             durationMs: 1,
             model: 'rules',
           };
       }
       return {
-        content: JSON.stringify({ thought: 'no rule', action: { type: 'fail', reason: 'stuck' } }),
+        content: JSON.stringify({
+          progress: '',
+          thought: 'no rule',
+          action: { type: 'fail', reason: 'stuck' },
+        }),
         durationMs: 1,
         model: 'rules',
       };

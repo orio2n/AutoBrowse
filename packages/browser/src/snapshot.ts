@@ -141,6 +141,24 @@ function describeStates(node: AXNode): string {
   return parts.length > 0 ? ` (${parts.join(', ')})` : '';
 }
 
+/** The first image among a node's descendants (a few levels deep), if any. */
+function imageInside(
+  node: AXNode,
+  byId: Map<string, AXNode>,
+  depth = 0,
+): { name: string } | undefined {
+  if (depth > 3) return undefined;
+  for (const id of node.childIds ?? []) {
+    const child = byId.get(id);
+    if (!child) continue;
+    const role = stringValue(child.role);
+    if (role === 'image' || role === 'img') return { name: stringValue(child.name) };
+    const found = imageInside(child, byId, depth + 1);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 export function buildSnapshot(nodes: AXNode[], options: BuildSnapshotOptions = {}): BuiltSnapshot {
   const maxChars = options.maxChars ?? 12_000;
   const maxName = options.maxNameLength ?? 120;
@@ -195,7 +213,15 @@ export function buildSnapshot(nodes: AXNode[], options: BuildSnapshotOptions = {
         role === 'textbox' || role === 'searchbox' || role === 'combobox' || role === 'spinbutton'
           ? ` value=${quote(value, maxName)}`
           : '';
-      emit(depth, `[${ref}] ${role} ${quote(name, maxName)}${valuePart}${describeStates(node)}`);
+      // Say when a link or button is a picture: goals often say "click the image".
+      const image = LEAF_INTERACTIVE_ROLES.has(role) ? imageInside(node, byId) : undefined;
+      const label = name || image?.name || '';
+      const imagePart = image ? ' (image)' : '';
+      if (!name && label) element.name = label;
+      emit(
+        depth,
+        `[${ref}] ${role} ${quote(label, maxName)}${imagePart}${valuePart}${describeStates(node)}`,
+      );
       lastText = name;
       if (!LEAF_INTERACTIVE_ROLES.has(role)) {
         for (const child of children) visit(child, depth + 1, true);

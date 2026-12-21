@@ -12,8 +12,10 @@ export function devModelsDir(): string {
 /** Accept a path to a .gguf file, or a catalog id of a model already downloaded. */
 export function resolveModelPath(model: string): string {
   if (model.endsWith('.gguf')) {
-    if (!existsSync(model)) throw new Error(`No model file at ${model}`);
-    return resolve(model);
+    // npm runs workspace scripts from the workspace folder; resolve from where the user typed it.
+    const path = resolve(process.env.INIT_CWD ?? process.cwd(), model);
+    if (!existsSync(path)) throw new Error(`No model file at ${path}`);
+    return path;
   }
   const entry = CATALOG.models.find((m) => m.id === model);
   if (!entry) {

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { copyFile, rename, rm, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { errorMessage } from '@autobrowse/shared';
 import { huggingFaceFileUrl } from './catalog';
 import { downloadFile, type DownloadProgress } from './downloader';
@@ -74,7 +74,7 @@ export class ModelLibrary {
     const controller = new AbortController();
     const entry = { controller, progress: { receivedBytes: 0, totalBytes: source.sizeBytes } };
     this.downloads.set(id, entry);
-    const path = join(this.dir, source.repo.replace('/', '__'), source.file);
+    const path = this.pathFor(source);
     try {
       await downloadFile({
         url: this.options.urlFor?.(source) ?? huggingFaceFileUrl(source.repo, source.file),
@@ -104,6 +104,54 @@ export class ModelLibrary {
     } finally {
       this.downloads.delete(id);
     }
+  }
+
+  /** Where a model's file lives in the library. */
+  pathFor(source: Pick<ModelSource, 'repo' | 'file'>): string {
+    return join(this.dir, source.repo.replace('/', '__'), source.file);
+  }
+
+  /**
+   * Add a .gguf file that is already on disk (moved by default, so a large file is not
+   * duplicated). Checks the size, and the sha256 when the caller knows it.
+   */
+  async adopt(
+    source: ModelSource,
+    filePath: string,
+    options: { move?: boolean; verify?: (path: string) => Promise<string> } = {},
+  ): Promise<InstalledModel> {
+    const { size } = await stat(filePath);
+    if (source.sizeBytes && size !== source.sizeBytes) {
+      throw new Error(`Expected ${source.sizeBytes} bytes, the file has ${size}`);
+    }
+    if (source.sha256 && options.verify) {
+      const digest = await options.verify(filePath);
+      if (digest !== source.sha256)
+        throw new Error('The file does not match the expected checksum');
+    }
+    const id = modelId(source);
+    const dest = this.pathFor(source);
+    mkdirSync(dirname(dest), { recursive: true });
+    if (options.move ?? true) {
+      try {
+        await rename(filePath, dest);
+      } catch {
+        // Different drive: copy, then remove the original.
+        await copyFile(filePath, dest);
+        await rm(filePath);
+      }
+    } else {
+      await copyFile(filePath, dest);
+    }
+    const installed: InstalledModel = {
+      ...source,
+      sizeBytes: size,
+      id,
+      path: dest,
+      installedAt: new Date().toISOString(),
+    };
+    this.writeManifest([...this.readManifest().filter((m) => m.id !== id), installed]);
+    return installed;
   }
 
   /** Stop a download. Its partial file is kept, so starting again resumes it. */

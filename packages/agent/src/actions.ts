@@ -85,8 +85,15 @@ export const action = z.discriminatedUnion('type', [
 export type Action = z.infer<typeof action>;
 export type ActionType = Action['type'];
 
-/** One model turn: a short reasoning note, then one action. */
+/**
+ * One model turn: first what is already done (small models skip this check otherwise and keep
+ * acting after the goal is reached), then a short reasoning note, then one action.
+ */
 export const decision = z.object({
+  progress: z
+    .string()
+    .max(200)
+    .describe('Which parts of the goal are already done, judging from "Done so far"'),
   thought: z.string().max(300).describe('One or two sentences: what you see and why you act'),
   action,
 });

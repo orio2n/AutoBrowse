@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -54,5 +54,30 @@ describe('ModelLibrary', () => {
     );
     expect(states.at(-1)).toMatchObject({ status: 'failed' });
     expect(library.list()).toEqual([]);
+  });
+
+  it('adopts a file already on disk by moving it into place', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'autobrowse-lib-'));
+    const original = join(dir, 'dropped.gguf');
+    writeFileSync(original, DATA);
+    const library = new ModelLibrary(join(dir, 'models'));
+    const installed = await library.adopt(
+      { repo: 'org/Local-GGUF', file: 'dropped.gguf', name: 'Dropped', sizeBytes: DATA.length },
+      original,
+    );
+    expect(existsSync(original)).toBe(false);
+    expect(existsSync(installed.path)).toBe(true);
+    expect(library.list().map((m) => m.id)).toEqual(['org/Local-GGUF/dropped.gguf']);
+  });
+
+  it('refuses a file of the wrong size', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'autobrowse-lib-'));
+    const original = join(dir, 'dropped.gguf');
+    writeFileSync(original, DATA);
+    const library = new ModelLibrary(join(dir, 'models'));
+    await expect(
+      library.adopt({ repo: 'a/b', file: 'dropped.gguf', name: 'X', sizeBytes: 1 }, original),
+    ).rejects.toThrow(/Expected 1 bytes/);
+    expect(existsSync(original)).toBe(true);
   });
 });
