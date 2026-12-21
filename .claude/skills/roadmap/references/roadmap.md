@@ -28,9 +28,9 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - [ ] CI on GitHub Actions: lint, typecheck and tests on Windows, macOS and Linux
 - [ ] Community files: LICENSE (decide ADR-009), CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md, issue and PR templates
 - [x] 🔬 Spike A, embedded browser control: an Electron window with a `WebContentsView` in its own session partition; through CDP, navigate, click an element by ref, type text, read URL and title (ADR-001, ADR-002)
-- [ ] 🔬 Spike B, page snapshot: accessibility-tree snapshot with numbered refs for interactive elements; measure its size on 10 real sites; target a median of 3k tokens or less (ADR-004)
+- [x] 🔬 Spike B, page snapshot: accessibility-tree snapshot with numbered refs for interactive elements; measure its size on 10 real sites; target a median of 3k tokens or less (ADR-004)
 - [ ] 🔬 Spike C, local inference: (a) OpenAI-compatible client against Atomic Chat, Ollama and LM Studio with JSON-schema output; (b) node-llama-cpp in an Electron `utilityProcess`, loading a GGUF on the GPU with grammar-constrained JSON (ADR-003, ADR-005)
-- [ ] Bench skeleton: fixture sites served on localhost, and a runner that records success, steps, time and tokens per model (ADR-007)
+- [x] Bench skeleton: fixture sites served on localhost, and a runner that records success, steps, time and tokens per model (ADR-007)
 
 **Done when:** `npm run dev` opens the app with an embedded browser and a prompt box; each spike has a short write-up in `docs/spikes/`; ADR-001 to ADR-005 are Accepted or revised.
 

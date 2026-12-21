@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Cart · Bench Shop</title><script src="products.js"></script></head>
+<body>
+  <h1>Your cart</h1>
+  <ul id="items" aria-label="Cart items"></ul>
+  <a href="index.html">Continue shopping</a>
+  <script>
+    const ids = cart.read();
+    document.getElementById('items').innerHTML = ids.length
+      ? ids.map((id) => '<li>' + PRODUCTS.find((p) => p.id === id).name + '</li>').join('')
+      : '<li>Your cart is empty</li>';
+  </script>
+</body>
+</html>

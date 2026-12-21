@@ -1,0 +1,22 @@
+{
+  "name": "@autobrowse/bench",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Bench: local fixture sites, tasks and a runner that scores agents and models (ADR-007).",
+  "type": "module",
+  "scripts": {
+    "bench": "tsx src/cli.ts",
+    "measure-snapshots": "tsx src/measure-snapshots.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@autobrowse/agent": "*",
+    "@autobrowse/browser": "*",
+    "@autobrowse/inference": "*",
+    "@autobrowse/shared": "*"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1",
+    "tsx": "^4.23.16"
+  }
+}

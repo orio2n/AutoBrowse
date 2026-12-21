@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Welcome · Bench Club</title></head>
+<body>
+  <h1>Welcome!</h1>
+  <p id="summary"></p>
+  <script>
+    const p = new URLSearchParams(location.search);
+    document.getElementById('summary').textContent =
+      'Account created for ' + p.get('name') + ' (' + p.get('email') + ') in ' + p.get('country') +
+      (p.get('newsletter') ? ', newsletter on.' : ', newsletter off.');
+  </script>
+</body>
+</html>
