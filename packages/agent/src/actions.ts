@@ -87,7 +87,7 @@ export type ActionType = Action['type'];
 
 /** One model turn: a short reasoning note, then one action. */
 export const decision = z.object({
-  thought: z.string().describe('One or two sentences: what you see and why you act'),
+  thought: z.string().max(300).describe('One or two sentences: what you see and why you act'),
   action,
 });
 

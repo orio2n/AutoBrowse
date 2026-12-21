@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "updated": "2026-12-21",
+  "note": "Ordered by expected quality for browser tasks. Bench scores will replace this order (ADR-007).",
+  "models": [
+    {
+      "id": "qwen3-4b-instruct-2507",
+      "name": "Qwen3 4B Instruct 2507",
+      "parameters": "4.0B",
+      "quantization": "Q4_K_M",
+      "repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
+      "file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+      "sizeBytes": 2497281120,
+      "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+      "license": "apache-2.0",
+      "description": "Best balance of speed and reliability for most PCs. Good at following instructions and producing structured actions."
+    },
+    {
+      "id": "qwen2.5-7b-instruct",
+      "name": "Qwen2.5 7B Instruct",
+      "parameters": "7.6B",
+      "quantization": "Q4_K_M",
+      "repo": "bartowski/Qwen2.5-7B-Instruct-GGUF",
+      "file": "Qwen2.5-7B-Instruct-Q4_K_M.gguf",
+      "sizeBytes": 4683074240,
+      "sha256": "65b8fcd92af6b4fefa935c625d1ac27ea29dcb6ee14589c55a8f115ceaaa1423",
+      "license": "apache-2.0",
+      "description": "Larger and steadier on long pages; needs a GPU with 6 GB or more, or patience on CPU."
+    },
+    {
+      "id": "llama-3.1-8b-instruct",
+      "name": "Llama 3.1 8B Instruct",
+      "parameters": "8.0B",
+      "quantization": "Q4_K_M",
+      "repo": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+      "file": "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+      "sizeBytes": 4920739232,
+      "sha256": "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c",
+      "license": "llama3.1",
+      "description": "Meta's 8B model. Strong general reasoning; similar hardware needs to Qwen2.5 7B."
+    },
+    {
+      "id": "phi-4-mini-instruct",
+      "name": "Phi-4 mini Instruct",
+      "parameters": "3.8B",
+      "quantization": "Q4_K_M",
+      "repo": "unsloth/Phi-4-mini-instruct-GGUF",
+      "file": "Phi-4-mini-instruct-Q4_K_M.gguf",
+      "sizeBytes": 2491874272,
+      "sha256": "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a",
+      "license": "mit",
+      "description": "Microsoft's compact model with a permissive licence."
+    },
+    {
+      "id": "llama-3.2-3b-instruct",
+      "name": "Llama 3.2 3B Instruct",
+      "parameters": "3.2B",
+      "quantization": "Q4_K_M",
+      "repo": "bartowski/Llama-3.2-3B-Instruct-GGUF",
+      "file": "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+      "sizeBytes": 2019377696,
+      "sha256": "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff",
+      "license": "llama3.2",
+      "description": "Small and fast; fine for simple, single-page tasks."
+    },
+    {
+      "id": "qwen2.5-3b-instruct",
+      "name": "Qwen2.5 3B Instruct",
+      "parameters": "3.1B",
+      "quantization": "Q4_K_M",
+      "repo": "Qwen/Qwen2.5-3B-Instruct-GGUF",
+      "file": "qwen2.5-3b-instruct-q4_k_m.gguf",
+      "sizeBytes": 2104932768,
+      "sha256": "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+      "license": "qwen-research",
+      "description": "Small Qwen model for laptops without a GPU. Research licence: check it before commercial use."
+    },
+    {
+      "id": "qwen2.5-1.5b-instruct",
+      "name": "Qwen2.5 1.5B Instruct",
+      "parameters": "1.5B",
+      "quantization": "Q4_K_M",
+      "repo": "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+      "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+      "sizeBytes": 1117320736,
+      "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+      "license": "apache-2.0",
+      "description": "Very small; expect mistakes on anything beyond one or two actions."
+    },
+    {
+      "id": "lfm2.5-1.2b-instruct",
+      "name": "LFM2.5 1.2B Instruct",
+      "parameters": "1.2B",
+      "quantization": "Q4_K_M",
+      "repo": "LiquidAI/LFM2.5-1.2B-Instruct-GGUF",
+      "file": "LFM2.5-1.2B-Instruct-Q4_K_M.gguf",
+      "sizeBytes": 730895168,
+      "sha256": "b1b3de114215d9507409a662a501a631095a479a419584e8a2ded6304b19b4f5",
+      "license": "lfm1.0",
+      "description": "Tiny and quick on CPU-only machines. LFM Open License: check it before commercial use."
+    }
+  ]
+}
