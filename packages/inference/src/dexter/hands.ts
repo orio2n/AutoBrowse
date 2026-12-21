@@ -52,7 +52,7 @@ export type GestureHow = EndHow | 'timed-out' | 'stopped' | 'blocked' | 'failed'
 export interface GestureResult {
   how: GestureHow;
   seconds: number;
-  presses: { point: Point; button: 'left' | 'right'; label?: string }[];
+  presses: { point: Point; button: 'left' | 'right'; releasedAt?: Point; label?: string }[];
   scrolls: { point: Point; ticks: number }[];
   chunks: number;
   /** Median model time per chunk, in milliseconds. */
@@ -299,10 +299,15 @@ function median(values: number[]): number {
 }
 
 function describeGesture(result: Omit<GestureResult, 'message'>, failure: string): string {
-  const presses = result.presses.map(
-    (p) =>
-      `${p.button === 'right' ? 'right-' : ''}clicked ${p.label ?? `at (${p.point.x}, ${p.point.y})`}`,
-  );
+  const presses = result.presses.map((p) => {
+    const what = p.label ?? `at (${p.point.x}, ${p.point.y})`;
+    const end = p.releasedAt;
+    // A press that moved before letting go is a drag: say where it ended, the planner needs it.
+    if (end && Math.hypot(end.x - p.point.x, end.y - p.point.y) > 8) {
+      return `dragged ${p.label ?? `from (${p.point.x}, ${p.point.y})`} to (${end.x}, ${end.y})`;
+    }
+    return `${p.button === 'right' ? 'right-' : ''}clicked ${what}`;
+  });
   const lines = result.scrolls.reduce((sum, s) => sum + s.ticks, 0);
   const did = [
     ...presses,

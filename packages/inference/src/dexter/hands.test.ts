@@ -171,7 +171,9 @@ describe('DexterHands', () => {
 
     expect(result.how).toBe('released');
     // Capture is 800x600 at (4, 2): the middle is (404, 302).
-    expect(result.presses).toEqual([{ point: { x: 404, y: 302 }, button: 'left' }]);
+    expect(result.presses).toEqual([
+      { point: { x: 404, y: 302 }, button: 'left', releasedAt: { x: 404, y: 302 } },
+    ]);
     expect(pointer.some((p) => p.left)).toBe(true);
     expect(pointer.at(-1)).toMatchObject({ left: false });
     expect(cursor.at(-1)).toEqual({ x: 404, y: 302 });

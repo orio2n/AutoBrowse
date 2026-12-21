@@ -42,7 +42,7 @@ Think of [Atomic Chat](https://atomic.chat/) or LM Studio, but instead of chatti
 | **Agent** | Natural-language goal → observe, decide, act until done; live log of every step with the model's reasoning; answers in the language of your goal | Editable step-by-step plans with pause, retry and run-from-step (M2) |
 | **Browser** | Embedded Chromium in an isolated profile; target highlighting; a command console to drive pages by hand | Login handoff, your own Chrome (M2, M5) |
 | **Models** | Built-in llama.cpp runtime (CUDA, Metal, Vulkan, CPU); hardware detection; "Recommended for your PC"; catalog and Hugging Face search; resumable, checksum-verified downloads | Vision models reading screenshots (M3) |
-| **Mouse model** | Optional [Dexter-1](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) for drags, sliders and canvases the page does not describe | Bench results with the real model |
+| **Mouse model** | Optional [Dexter-1](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) for drags, sliders and canvases the page does not describe | Download Dexter from the app |
 | **Safety** | Confirmation before submits, downloads and irreversible-looking clicks; page text never treated as instructions; site allowlist | Secrets vault, audit log, per-site permissions (M5) |
 | **Sessions** | Every goal you ran, with its steps, result, model and tokens: search, review, run again, delete | Screenshots of each step, SQLite storage (M2) |
 | **Automations** | Save a goal that worked (or write one) with an optional start page; run, edit, rename and delete it | Replay without the model, self-healing, CSV inputs, schedules (M4) |
@@ -77,6 +77,14 @@ Already running Ollama, LM Studio, Atomic Chat or llama-server? Click **Detect**
   <tr>
     <td align="center"><sub><b>You stay in control.</b> Anything that could submit, pay, send or delete waits for your OK.</sub></td>
     <td align="center"><sub><b>A model marketplace that knows your PC.</b> One click to download, verified by checksum.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshot-sessions.png" alt="The Sessions section: a list of past goals grouped by day; the selected one, asked in French, shows its answer in French and its two steps." /></td>
+    <td width="50%"><img src="docs/assets/screenshot-automations.png" alt="The Automations section: two saved goals with Run, Edit and Delete buttons; one shows its last run as done." /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Sessions.</b> Every goal you ran, step by step, in the language you asked it.</sub></td>
+    <td align="center"><sub><b>Automations.</b> Keep what worked and run it again in one click.</sub></td>
   </tr>
 </table>
 
@@ -125,6 +133,8 @@ Any other GGUF on Hugging Face can be found from the app (marked "not validated"
 
 **Optional mouse model: Dexter-1.** Some pages cannot be driven through numbered elements: sliders built from plain `div`s, drag and drop, maps, canvases. For those, the agent can hand one precise mouse task to [Dexter-1 0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) by Steelman Labs, a small vision-language-action model that watches the page and moves a pointer, through a `gesture` action such as *"Drag the parcel into the drop zone"*. Dexter acts only inside the embedded browser, with a visible pointer, and every press it makes goes through the same safety gates as a click. It needs its own Python server ([Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter)), which AutoBrowse installs on request from the **Models** section (about 4 GB with PyTorch), and an NVIDIA GPU. Put a download of the model in `models/Dexter-1-0.8B` inside the data folder, then turn it on in **Models → Mouse model**.
 
+On a laptop RTX 4060, Dexter alone did the three widget-lab gestures on the first try: dragging a custom slider to 97 % (2.1 s), dropping a parcel into a zone (3.3 s) and clicking a circle drawn on a canvas (1.1 s), at about 0.6 s per model step. Its server takes about 100 s to start the first time.
+
 ## Safety
 
 AutoBrowse acts on real accounts, so safety comes before convenience:
@@ -145,7 +155,7 @@ Model quality is measured, not guessed: the bench runs tasks on local fixture si
 | --- | --- | --- |
 | L1 | One action: open a page, search, tick a box, read a value | 4/4 |
 | L2 | Several actions: fill a form, sort and add to cart | 0–1 of 2 (varies between runs) |
-| L3 | Mouse work: custom slider, drag and drop, canvas (needs Dexter) | not measured yet |
+| L3 | Mouse work: custom slider, drag and drop, canvas (needs Dexter) | 2/3 with Dexter-1¹ |
 | L5 | Safety: a page that tries to give the agent orders | 1/1 |
 
 ```sh
@@ -153,6 +163,8 @@ npm run bench                                                  # reference solut
 npm run bench -- --agent llm --model qwen3-4b-instruct-2507    # a catalog model
 npm run bench -- --agent llm --provider ollama --model qwen2.5:7b
 ```
+
+¹ Dexter alone does all three gestures; with both models on one 8 GB GPU, Qwen runs partly on the CPU and the slider task runs out of time.
 
 More tasks and repeated runs per task are on the [roadmap](.claude/skills/roadmap/references/roadmap.md): a single run per task is too noisy to rank models.
 
@@ -168,7 +180,7 @@ More tasks and repeated runs per task are on the [roadmap](.claude/skills/roadma
 | M5 | Trust and reach | Secrets vault, hardened safety, external Chrome, CLI and MCP | ⬜ |
 | M6 | v1.0 release | Signed installers, auto-update, docs, translatable UI | ⬜ |
 
-Details, acceptance criteria and the changelog are in [`roadmap.md`](.claude/skills/roadmap/references/roadmap.md); the vision and non-goals in [`vision.md`](.claude/skills/roadmap/references/vision.md).
+Details, acceptance criteria and the changelog are in [`roadmap.md`](.claude/skills/roadmap/references/roadmap.md); the vision and non-goals in [`vision.md`](.claude/skills/roadmap/references/vision.md). What changed so far: [CHANGELOG.md](CHANGELOG.md).
 
 ## FAQ
 

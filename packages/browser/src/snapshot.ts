@@ -242,6 +242,13 @@ export function buildSnapshot(nodes: AXNode[], options: BuildSnapshotOptions = {
       return;
     }
 
+    // A drawing surface: its content is pixels only, but its presence tells the agent that
+    // something is there (a map, a chart, a game) that only a mouse model can act on.
+    if (role === 'Canvas' || role === 'canvas') {
+      emit(depth, name ? `canvas ${quote(name, maxName)}` : 'canvas');
+      return;
+    }
+
     if (CONTAINER_ROLES.has(role)) {
       emit(depth, name ? `${role} ${quote(name, maxName)}` : role);
       const holdsText = NAME_HOLDS_TEXT_ROLES.has(role) && name !== '';

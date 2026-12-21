@@ -22,7 +22,12 @@ export interface HandsOptions {
 export interface HandsResult {
   how: 'released' | 'complete' | 'impossible' | 'timed-out' | 'stopped' | 'blocked' | 'failed';
   message: string;
-  presses: { point: { x: number; y: number }; button: 'left' | 'right'; label?: string }[];
+  presses: {
+    point: { x: number; y: number };
+    button: 'left' | 'right';
+    releasedAt?: { x: number; y: number };
+    label?: string;
+  }[];
   seconds: number;
 }
 
@@ -33,6 +38,23 @@ export interface Hands {
     surface: PointerSurface,
     options: HandsOptions,
   ): Promise<HandsResult>;
+}
+
+/**
+ * Lines of page text that appeared since `before`: small models often miss what a gesture
+ * changed, so the outcome says it ("Delivered!"). Element numbers are ignored, they shift.
+ */
+export function newPageText(before: string, after: string, max = 3): string[] {
+  const strip = (line: string) => line.trim().replace(/^\[\d+\]\s*/, '');
+  const seen = new Set(before.split('\n').map(strip));
+  const out: string[] = [];
+  for (const line of after.split('\n').map(strip)) {
+    const text = /"(.+)"/.exec(line)?.[1];
+    if (!text || seen.has(line) || out.includes(text)) continue;
+    out.push(text.length > 80 ? `${text.slice(0, 79)}…` : text);
+    if (out.length >= max) break;
+  }
+  return out;
 }
 
 /** Whether a gesture counts as success for the run log. */

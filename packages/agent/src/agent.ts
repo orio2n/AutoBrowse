@@ -11,7 +11,7 @@ import {
 } from './actions';
 import { executeAction } from './execute';
 import { gateFor, type Gate } from './gates';
-import { gestureSucceeded, pressGuard, type Hands } from './hands';
+import { gestureSucceeded, newPageText, pressGuard, type Hands } from './hands';
 import { detectLanguage } from './language';
 import { renderExtraction, renderTurn, type HistoryEntry } from './prompts';
 
@@ -207,8 +207,20 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
         });
         if (signal?.aborted) return finish('stopped', 'Stopped by the user');
         const after = await driver.currentUrl().catch(() => '');
-        const change =
-          after && after !== before ? ` → the page is now ${after}` : ' → same address';
+        let change: string;
+        if (after && after !== before) {
+          change = ` → the page is now ${after}`;
+        } else {
+          // Small models miss what a gesture changed: say which text appeared ("Delivered!").
+          const appeared = await driver
+            .snapshot()
+            .then((next) => newPageText(snapshot.text, next.text))
+            .catch(() => []);
+          change =
+            appeared.length > 0
+              ? ` → same address; the page now shows: ${appeared.map((t) => `"${t}"`).join(', ')}`
+              : ' → same address; the page text did not change';
+        }
         record({
           description,
           ok: gestureSucceeded(result),

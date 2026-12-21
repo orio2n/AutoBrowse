@@ -130,3 +130,13 @@ describe('buildSnapshot', () => {
     expect(snapshot.elements.get(2)?.name).toBe('Vue de Fourvière');
   });
 });
+
+describe('canvas', () => {
+  it('shows that a drawing surface is there, without a number', () => {
+    const { text, elements } = buildSnapshot(
+      tree(node('heading', 'Target', [node('StaticText', 'Target')]), node('Canvas')),
+    );
+    expect(text).toContain('canvas');
+    expect(elements.size).toBe(0);
+  });
+});

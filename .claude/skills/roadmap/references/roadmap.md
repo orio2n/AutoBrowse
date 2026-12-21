@@ -91,7 +91,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - [ ] Built-in runtime: node-llama-cpp in a `utilityProcess`, automatic GPU backend selection, crash isolation and restart (ADR-003). 🟡 Runs in the main process with automatic GPU selection; isolation still to do
 - [ ] Onboarding wizard: hardware check → recommended model → download → demo task on a bundled fixture page. 🟡 The Agent tab shows a three-step guide with the recommended model one click away, and example goals; the bundled demo page is still to do
 - [ ] 🔬 Vision models (optional): VLM support (GGUF + mmproj) for screenshot reasoning on canvas-heavy pages
-- [ ] Mouse model (optional): Dexter-1 0.8B as the agent's "hands" for gestures the accessibility tree cannot express (ADR-011). 🟡 Client, `gesture` action, press gates, server install and start, Models-tab section and three L3 bench tasks landed; bench results with the real model and an in-app model download still to do
+- [ ] Mouse model (optional): Dexter-1 0.8B as the agent's "hands" for gestures the accessibility tree cannot express (ADR-011). 🟡 Client, `gesture` action, press gates, server install and start, Models-tab section and three L3 bench tasks landed. Measured on an RTX 4060 Laptop: Dexter alone 3/3 gestures; Qwen2.5-VL 7B + Dexter 2/3 L3 tasks (the slider task runs out of time with Qwen partly on the CPU). In-app download of the Dexter model still to do
 
 **Done when:** on fresh Windows, macOS and Linux machines, a non-developer goes from installer to a successful demo task with no terminal and no other app; catalog rankings come from bench results.
 

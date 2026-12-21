@@ -72,7 +72,9 @@ describe('StepPlayer', () => {
     const commands = [1, 2, 3, 4].flatMap((frame) => player.tick(frame));
     expect(commands[1]).toMatchObject({ left: true, pressed: 'left' });
     expect(commands[2]).toMatchObject({ left: false, x: 500, y: 250 }); // released where it pressed
-    expect(player.presses).toEqual([{ point: { x: 500, y: 250 }, button: 'left' }]);
+    expect(player.presses).toEqual([
+      { point: { x: 500, y: 250 }, button: 'left', releasedAt: { x: 500, y: 250 } },
+    ]);
     expect(player.ended(3)).toBe(null);
     expect(player.ended(4)).toBe('released');
   });
@@ -120,5 +122,18 @@ describe('StepPlayer', () => {
     expect(
       () => new StepPlayer({ ...config, combine: { name: 'replace', numbers: {} } }, rect),
     ).toThrow(/step model/);
+  });
+
+  it('remembers where a held button was let go, so drags can be told from clicks', () => {
+    const player = new StepPlayer(config, rect);
+    player.observe(0, { x: 0, y: 0 });
+    player.takeStep(
+      chunk([press(0.1, 0.1), press(0.3, 0.3), press(0.5, 0.5), move(0.5, 0.5)], 0),
+      1,
+    );
+    [1, 2, 3, 4].forEach((frame) => player.tick(frame));
+    expect(player.presses).toEqual([
+      { point: { x: 100, y: 50 }, button: 'left', releasedAt: { x: 500, y: 250 } },
+    ]);
   });
 });

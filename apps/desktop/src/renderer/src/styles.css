@@ -930,3 +930,12 @@ button.danger {
   margin-left: 0;
   align-self: flex-start;
 }
+
+.entry,
+.steps li {
+  overflow-wrap: anywhere;
+}
+
+.log {
+  overflow-x: hidden;
+}

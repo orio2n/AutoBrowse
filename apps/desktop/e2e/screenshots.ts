@@ -119,14 +119,28 @@ try {
   await ui.screenshot({ path: join(outDir, 'screenshot-models.png') });
   console.log('saved docs/assets/screenshot-models.png');
 
-  // 4. Sessions and automations.
+  // 4. An automation written by hand, run once; one saved from a session.
+  await section(ui, 'Automations').click();
+  await ui.getByRole('button', { name: 'New automation' }).click();
+  await ui.getByPlaceholder('e.g. Lyon population').fill('Lyon population');
+  await ui
+    .getByPlaceholder(/What is the population/)
+    .fill('Quelle est la population de Lyon selon Wikipédia ?');
+  await ui.getByPlaceholder('e.g. fr.wikipedia.org').fill('fr.wikipedia.org');
+  await ui.getByRole('button', { name: 'Save' }).click();
+  await ui.locator('.automation').getByRole('button', { name: 'Run' }).first().click();
+  await ui.locator('.entry.end').nth(1).waitFor({ timeout: 180_000 });
   await section(ui, 'Sessions').click();
-  await ui.locator('.list-item').first().click();
+  await ui.locator('.list-item', { hasText: 'first picture' }).click();
   await ui.getByRole('button', { name: 'Save as automation' }).click();
   await ui.getByText('Saved as').waitFor();
+  await ui.locator('.list-item', { hasText: 'population' }).click();
+  await ui.getByRole('button', { name: 'Run again' }).waitFor();
+  await new Promise((r) => setTimeout(r, 500));
   await ui.screenshot({ path: join(outDir, 'screenshot-sessions.png') });
   console.log('saved docs/assets/screenshot-sessions.png');
   await section(ui, 'Automations').click();
+  await new Promise((r) => setTimeout(r, 500));
   await ui.screenshot({ path: join(outDir, 'screenshot-automations.png') });
   console.log('saved docs/assets/screenshot-automations.png');
 } finally {

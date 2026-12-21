@@ -9,7 +9,7 @@ import type { ChatRequest, LlmProvider } from '@autobrowse/inference';
 import { describe, expect, it } from 'vitest';
 import { decisionJsonSchema } from './actions';
 import { runGoal } from './agent';
-import { gestureSucceeded, pressGuard, type Hands, type HandsResult } from './hands';
+import { gestureSucceeded, newPageText, pressGuard, type Hands, type HandsResult } from './hands';
 import { renderTurn } from './prompts';
 
 /** The `gesture` action: offered only with hands, gated like a click, reported back to the model. */
@@ -177,5 +177,14 @@ describe('pressGuard', () => {
       }),
     ).toBe(false);
     expect(gestureSucceeded({ ...base, how: 'impossible' })).toBe(false);
+  });
+});
+
+describe('newPageText', () => {
+  it('lists text that appeared, ignoring shifted element numbers', () => {
+    const before = 'heading 2 "Delivery"\n[3] button "Reset"\ntext "The parcel is waiting."';
+    const after = 'heading 2 "Delivery"\n[4] button "Reset"\ntext "Delivered!"';
+    expect(newPageText(before, after)).toEqual(['Delivered!']);
+    expect(newPageText(before, before)).toEqual([]);
   });
 });

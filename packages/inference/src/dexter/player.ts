@@ -76,7 +76,8 @@ export interface PlayerOptions {
 }
 
 export class StepPlayer {
-  readonly presses: { point: Point; button: 'left' | 'right' }[] = [];
+  /** Every button press, with where the button went up again (a drag when it moved). */
+  readonly presses: { point: Point; button: 'left' | 'right'; releasedAt?: Point }[] = [];
   readonly scrolls: { point: Point; ticks: number }[] = [];
   private readonly play: PlayNumbers;
   private readonly requestStride: number;
@@ -230,6 +231,10 @@ export class StepPlayer {
       released && this.commanded ? this.commanded : normToPoint(...this.heldNorm, this.rect);
     this.commanded = point;
 
+    if (released) {
+      const open = [...this.presses].reverse().find((p) => !p.releasedAt);
+      if (open) open.releasedAt = point;
+    }
     if (pressed) this.presses.push({ point, button: pressed });
     if (scrollTicks !== 0) this.scrolls.push({ point, ticks: scrollTicks });
     if (released && this.ending === null && this.options.endOnRelease) {
