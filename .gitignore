@@ -30,3 +30,4 @@ Thumbs.db
 
 # Scratch files
 .tmp/
+.dev-data/

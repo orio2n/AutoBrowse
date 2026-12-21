@@ -1,0 +1,197 @@
+import type { BrowserDriver } from '@autobrowse/browser';
+import { chatJson, type LlmProvider } from '@autobrowse/inference';
+import { errorMessage } from '@autobrowse/shared';
+import {
+  decision as decisionSchema,
+  decisionJsonSchema,
+  describeAction,
+  isBrowserAction,
+  type Action,
+  type Decision,
+} from './actions';
+import { executeAction } from './execute';
+import { gateFor, type Gate } from './gates';
+import { renderExtraction, renderTurn, type HistoryEntry } from './prompts';
+
+/**
+ * The M1 agent loop: observe → decide → (gate) → act → repeat, one schema-constrained action per
+ * turn (ADR-005), until the model says done or fail, the user stops, or the step budget runs out.
+ */
+
+export type RunStatus = 'done' | 'failed' | 'stopped' | 'max-steps' | 'error';
+
+export type AgentEvent =
+  | { type: 'thinking'; step: number }
+  | { type: 'decision'; step: number; thought: string; action: Action; description: string }
+  | { type: 'gate'; step: number; gate: Gate; description: string }
+  | { type: 'outcome'; step: number; ok: boolean; message: string }
+  | { type: 'finished'; status: RunStatus; message: string; steps: number; tokens: number };
+
+export interface ConfirmRequest {
+  gate: Gate;
+  action: Action;
+  description: string;
+}
+
+export interface RunGoalOptions {
+  goal: string;
+  driver: BrowserDriver;
+  provider: LlmProvider;
+  /** Ask the user to allow a gated action; resolve `false` to refuse it. */
+  confirm: (request: ConfirmRequest) => Promise<boolean>;
+  /** Ask the user a question; resolve `null` if nobody answers. */
+  askUser?: (question: string) => Promise<string | null>;
+  onEvent?: (event: AgentEvent) => void;
+  signal?: AbortSignal;
+  maxSteps?: number;
+  allowedDomains?: string[];
+}
+
+export interface RunResult {
+  status: RunStatus;
+  /** The model's answer or summary for `done`, otherwise why the run ended. */
+  message: string;
+  steps: number;
+  tokens: number;
+  history: HistoryEntry[];
+}
+
+/** Same action this many times in a row without progress: nudge, then stop. */
+const REPEAT_NUDGE = 3;
+const REPEAT_STOP = 5;
+
+export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
+  const { goal, driver, provider, signal } = options;
+  const maxSteps = options.maxSteps ?? 20;
+  const emit = options.onEvent ?? (() => undefined);
+  const history: HistoryEntry[] = [];
+  const schema = { name: 'decision', schema: decisionJsonSchema() };
+  let tokens = 0;
+  let step = 0;
+  let repeats = 0;
+  let note: string | undefined;
+
+  const finish = (status: RunStatus, message: string): RunResult => {
+    emit({ type: 'finished', status, message, steps: step, tokens });
+    return { status, message, steps: step, tokens, history };
+  };
+  const record = (entry: HistoryEntry) => {
+    const previous = history.at(-1);
+    repeats =
+      previous && previous.description === entry.description && previous.message === entry.message
+        ? repeats + 1
+        : 1;
+    history.push(entry);
+    emit({ type: 'outcome', step, ok: entry.ok, message: entry.message });
+  };
+
+  try {
+    while (step < maxSteps) {
+      if (signal?.aborted) return finish('stopped', 'Stopped by the user');
+      step += 1;
+      emit({ type: 'thinking', step });
+
+      const snapshot = await driver.snapshot();
+      if (repeats >= REPEAT_STOP) {
+        return finish('failed', 'The agent kept repeating the same action without progress');
+      }
+      if (repeats >= REPEAT_NUDGE) {
+        note =
+          'You repeated the same action several times without progress. Do something different, or reply done or fail.';
+      }
+
+      const { value, responses } = await chatJson<Decision>(
+        provider,
+        {
+          messages: renderTurn({ goal, page: snapshot.text, history, note }),
+          jsonSchema: schema,
+          maxTokens: 400,
+          ...(signal ? { signal } : {}),
+        },
+        (raw) => {
+          const parsed = decisionSchema.safeParse(raw);
+          return parsed.success
+            ? { ok: true, value: parsed.data }
+            : {
+                ok: false,
+                error: parsed.error.issues
+                  .map((i) => `${i.path.join('.')}: ${i.message}`)
+                  .join('; '),
+              };
+        },
+      );
+      note = undefined;
+      for (const r of responses)
+        tokens += (r.usage?.promptTokens ?? 0) + (r.usage?.completionTokens ?? 0);
+      if (signal?.aborted) return finish('stopped', 'Stopped by the user');
+
+      const { action, thought } = value;
+      const description = describeAction(action);
+      emit({ type: 'decision', step, thought, action, description });
+
+      switch (action.type) {
+        case 'done':
+          return finish('done', action.result);
+        case 'fail':
+          return finish('failed', action.reason);
+        case 'ask_user': {
+          const answer = (await options.askUser?.(action.question)) ?? null;
+          record({
+            description,
+            ok: answer !== null,
+            message: answer === null ? 'No answer from the user' : `The user answered: ${answer}`,
+          });
+          continue;
+        }
+        case 'extract': {
+          const response = await provider.chat({
+            messages: renderExtraction(action.instruction, snapshot.text),
+            maxTokens: 300,
+            ...(signal ? { signal } : {}),
+          });
+          tokens += (response.usage?.promptTokens ?? 0) + (response.usage?.completionTokens ?? 0);
+          record({ description, ok: true, message: `Found: ${response.content.trim()}` });
+          continue;
+        }
+      }
+
+      if (!isBrowserAction(action)) continue;
+      const ref = 'ref' in action ? action.ref : undefined;
+      const target = ref === undefined ? undefined : driver.element(ref);
+      if (ref !== undefined && !target) {
+        record({ description, ok: false, message: `There is no element [${ref}] on this page` });
+        continue;
+      }
+
+      const gate = gateFor(action, {
+        ...(target ? { target } : {}),
+        ...(options.allowedDomains ? { allowedDomains: options.allowedDomains } : {}),
+      });
+      if (target) await driver.highlight(target.ref).catch(() => undefined);
+      if (gate) {
+        emit({ type: 'gate', step, gate, description });
+        const allowed = await options.confirm({ gate, action, description });
+        if (signal?.aborted) return finish('stopped', 'Stopped by the user');
+        if (!allowed) {
+          await driver.highlight(null).catch(() => undefined);
+          record({
+            description,
+            ok: false,
+            message: 'The user refused this action. Do not try it again.',
+          });
+          continue;
+        }
+      } else if (target) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+
+      const outcome = await executeAction(driver, action);
+      await driver.highlight(null).catch(() => undefined);
+      record({ description, ok: outcome.ok, message: outcome.message });
+    }
+    return finish('max-steps', `Stopped after ${maxSteps} steps without finishing`);
+  } catch (error) {
+    if (signal?.aborted) return finish('stopped', 'Stopped by the user');
+    return finish('error', errorMessage(error));
+  }
+}

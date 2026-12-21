@@ -2,10 +2,12 @@
   "name": "@autobrowse/inference",
   "version": "0.0.0",
   "private": true,
-  "description": "LlmProvider interface and providers: OpenAI-compatible local servers, built-in llama.cpp later.",
+  "description": "LlmProvider interface and providers: built-in llama.cpp runtime and OpenAI-compatible local servers.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./llama-cpp": "./src/llama-cpp.ts",
+    "./hardware": "./src/hardware.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

@@ -1,31 +1,62 @@
 /**
- * Run the bench: npm run bench -- [--agent scripted] [--level L1] [--task id] [--headed]
+ * Run the bench:
+ *   npm run bench -- [--level L1] [--task id] [--headed]                  reference solutions
+ *   npm run bench -- --agent llm --model qwen3-4b-instruct-2507           built-in runtime
+ *   npm run bench -- --agent llm --model path/to/model.gguf
+ *   npm run bench -- --agent llm --provider ollama --model qwen2.5:7b      local server
  * Results are printed and saved to bench/results/ (git-ignored).
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { PROVIDER_PRESETS, OpenAICompatibleProvider } from '@autobrowse/inference';
+import { createLlmAgent } from './agents/llm';
 import { scriptedAgent } from './agents/scripted';
 import { launchChrome } from './chrome';
 import { runTasks, summarize } from './runner';
 import { TASKS } from './tasks';
 import type { BenchAgent } from './types';
 
-const AGENTS: Record<string, BenchAgent> = { scripted: scriptedAgent };
-
 const { values } = parseArgs({
   options: {
     agent: { type: 'string', default: 'scripted' },
+    provider: { type: 'string', default: 'built-in' },
+    model: { type: 'string' },
     level: { type: 'string' },
     task: { type: 'string' },
     headed: { type: 'boolean', default: false },
   },
 });
 
-const agent = AGENTS[values.agent ?? 'scripted'];
-if (!agent) {
-  console.error(`Unknown agent "${values.agent}". Available: ${Object.keys(AGENTS).join(', ')}`);
+async function createAgent(): Promise<BenchAgent> {
+  if (values.agent === 'scripted') return scriptedAgent;
+  if (values.agent !== 'llm') throw new Error(`Unknown agent "${values.agent}" (scripted or llm)`);
+  if (!values.model) throw new Error('--agent llm needs --model');
+  if (values.provider === 'built-in') {
+    const { LlamaCppProvider } = await import('@autobrowse/inference/llama-cpp');
+    const { resolveModelPath } = await import('./models');
+    const modelPath = resolveModelPath(values.model);
+    const provider = new LlamaCppProvider({ modelPath });
+    console.log(`Loading ${modelPath}…`);
+    await provider.load();
+    console.log(`Model loaded on ${(await provider.backend()) || 'CPU'}`);
+    return createLlmAgent(provider);
+  }
+  const preset = PROVIDER_PRESETS.find((p) => p.id === values.provider);
+  if (!preset) {
+    throw new Error(
+      `Unknown provider "${values.provider}". Use built-in or ${PROVIDER_PRESETS.map((p) => p.id).join(', ')}`,
+    );
+  }
+  return createLlmAgent(new OpenAICompatibleProvider({ ...preset, model: values.model }));
+}
+
+let agent: BenchAgent;
+try {
+  agent = await createAgent();
+} catch (error) {
+  console.error((error as Error).message);
   process.exit(2);
 }
 
