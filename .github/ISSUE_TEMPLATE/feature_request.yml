@@ -1,0 +1,23 @@
+name: Feature idea
+description: Suggest something AutoBrowse should do
+labels: [idea]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What would you like to automate?
+      description: Describe the task in your own words, as you would type it as a goal.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+  - type: checkboxes
+    id: principles
+    attributes:
+      label: Fit with the project
+      description: See the principles and non-goals in the roadmap.
+      options:
+        - label: It runs locally and keeps the user in control of irreversible actions
+          required: true

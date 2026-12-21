@@ -1,0 +1,34 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Type the goal …
+        3. …
+  - type: input
+    id: model
+    attributes:
+      label: Model and provider
+      placeholder: e.g. a 7B instruct model in Ollama, or the built-in runtime
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: e.g. Windows 11, 16 GB RAM, RTX 4060 8 GB
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Remove any personal data, credentials or private page content first.
