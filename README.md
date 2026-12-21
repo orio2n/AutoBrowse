@@ -2,7 +2,7 @@
 
 **Local AI that drives your browser, step by step.**
 
-> 🚧 **Status: planning.** There is no code yet. The vision, roadmap and architecture are written down; development starts with milestone M0.
+> 🚧 **Status: early development (milestone M0).** The desktop app opens pages in its embedded browser and lets you drive them with commands, with confirmation before risky actions. The AI agent that turns a goal into steps arrives in M1.
 
 AutoBrowse is an open-source desktop app that automates tasks in a browser with AI models running **entirely on your computer**. Download a model from the built-in marketplace in one click, describe what you want in plain language, and AutoBrowse turns it into a list of steps you can read, edit and run, in an embedded Chromium browser right in front of you.
 
@@ -101,9 +101,22 @@ The agent is proven first with local servers people already run (M0–M2); the m
 
 AutoBrowse does on your behalf what you could do yourself in a browser. It does not bypass CAPTCHAs, bot detection or paywalls: when one shows up, it hands control back to you. Respect the terms of service of the sites you automate.
 
+## Try it (developers)
+
+There is no installer yet. With Node.js 22+ and Google Chrome installed:
+
+```sh
+npm install
+npm run dev
+```
+
+The app opens with an embedded browser. Type an address, then drive the page from the **Commands** box: `click 3`, `submit 7 cats`, `select 4 France`, `press Enter`, `scroll down`, or `help`. The **What the model sees** panel shows the page snapshot the agent will read. Actions that look irreversible wait for **Allow once**.
+
+`npm run check` runs typecheck, lint, format check and tests; `npm run bench` runs the bench tasks.
+
 ## Contributing
 
-The project is at the planning stage, and feedback on the roadmap is the most useful contribution right now: open an issue or a discussion.
+The project is at an early stage, and feedback on the roadmap is the most useful contribution right now: open an issue or a discussion. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and rules.
 
 If you use [Claude Code](https://claude.com/claude-code), the plan is packaged as a project skill in [`.claude/skills/roadmap`](.claude/skills/roadmap/SKILL.md). It loads automatically when you plan or implement something, and keeps the roadmap up to date as work lands.
 

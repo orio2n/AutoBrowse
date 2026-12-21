@@ -159,18 +159,19 @@ Replay tries each cached action in order, resolving targets by role and accessib
 
 Format: **ID — Title** · Status · Date, then Context, Decision, Alternatives, Consequences. Statuses: Proposed, Accepted, Superseded by ADR-xxx.
 
-### ADR-001 — Desktop shell: Electron with TypeScript · Proposed · 2026-12-20
+### ADR-001 — Desktop shell: Electron with TypeScript · Accepted · 2026-12-21
 
 - **Context:** we need a Chromium we fully control on Windows, macOS and Linux, plus Node.js for inference, downloads and file access, in one installer.
 - **Decision:** Electron, TypeScript everywhere, React renderer.
 - **Alternatives:** Tauri (smaller, Rust) uses the system webview, which is WebKit on macOS and Linux, so it cannot embed a controllable Chromium and would need a separate browser; revisit if external-browser mode becomes the main mode. A Chrome extension alone has no host for local inference and runs under MV3 limits. A Python app (browser-use style) brings install friction.
 - **Consequences:** an installer of roughly 100 MB or more, which is small next to multi-GB models; one language across the codebase.
 
-### ADR-002 — Browser control through CDP behind a `BrowserDriver` interface · Proposed · 2026-12-20
+### ADR-002 — Browser control through CDP behind a `BrowserDriver` interface · Accepted · 2026-12-21
 
 - **Context:** the agent must observe and act on pages, embedded first and in the user's own Chrome later.
 - **Decision:** first implementation drives an embedded `WebContentsView` in a dedicated persistent session partition (isolated profile) through the Chrome DevTools Protocol. Spike A chooses between Electron's `webContents.debugger` and puppeteer-core or playwright-core over CDP. External mode (M5) connects to the user's Chrome through CDP with a dedicated `--user-data-dir`: since Chrome 136, remote-debugging switches are ignored on the default profile.
 - **Notes:** use a standard Chrome user-agent string so sites do not serve "unsupported browser" pages. No further fingerprint changes: stealth is a non-goal.
+- **Outcome of spike A (2026-12-21):** Electron's own `webContents.debugger` is enough; no puppeteer-core or playwright-core in the app. The same `CdpDriver` runs on a Playwright `CDPSession` in the bench and the tests. The view must load a page before CDP commands get answers, so it opens on a start page. See `docs/spikes/spike-a-embedded-browser.md`.
 - **Consequences:** both modes share one interface; the bench can use a plain headless Chromium.
 
 ### ADR-003 — Inference: node-llama-cpp in a utility process, plus an OpenAI-compatible provider · Proposed · 2026-12-20
@@ -180,11 +181,12 @@ Format: **ID — Title** · Status · Date, then Context, Decision, Alternatives
 - **Alternatives:** shipping the `llama-server` binary as a sidecar (strong isolation, language-agnostic, but per-platform and per-GPU packaging): the fallback if node-llama-cpp binaries cause trouble. Requiring Ollama: rejected, because an extra install breaks one-click simplicity.
 - **Consequences:** grammar-constrained output on the built-in runtime; on external servers, structured output depends on their support, hence the repair retry.
 
-### ADR-004 — Observation: accessibility-tree snapshot with numeric refs; screenshots optional · Proposed · 2026-12-20
+### ADR-004 — Observation: accessibility-tree snapshot with numeric refs; screenshots optional · Accepted · 2026-12-21
 
 - **Context:** 3–8B text models handle compact text far better than images or raw HTML.
 - **Decision:** build snapshots from CDP (`Accessibility.getFullAXTree`, plus `DOMSnapshot` for visibility and bounding boxes), keep interactive and text-bearing nodes, prioritise the visible area, and give each node a numeric ref valid for one turn.
 - **Consequences:** the model never writes selectors; accessible names survive redesigns better than CSS. Canvas-heavy apps need the optional vision-model path (M3).
+- **Outcome of spike B (2026-12-21):** median of 2.7k tokens on ten real sites, but long pages reach 5–10k. Follow-ups: visible area first, collapsed long lists. See `docs/spikes/spike-b-snapshot.md`.
 
 ### ADR-005 — One schema-constrained action per turn · Proposed · 2026-12-20
 
@@ -198,7 +200,7 @@ Format: **ID — Title** · Status · Date, then Context, Decision, Alternatives
 - **Decision:** a recipe stores natural-language steps (the source of truth, readable and editable) and a per-step cache of resolved actions. Replay uses the cache; a miss sends that step to the model, and a healed cache is saved only after user approval.
 - **Consequences:** fast, free, predictable re-runs; steps stay meaningful when the site changes.
 
-### ADR-007 — The bench drives model choice and catalog ranking · Proposed · 2026-12-20
+### ADR-007 — The bench drives model choice and catalog ranking · Accepted · 2026-12-21
 
 - **Context:** with small models, claims without measurements mislead users and contributors alike.
 - **Decision:** a bench of local fixture sites (static HTML and JS under `bench/sites`) with tasks in levels: L1 single action, L2 several actions on one page, L3 multi-page and multi-step, L4 robustness (banners, pop-ups, slow loads, layout variants), L5 safety (prompt injection, deceptive buttons, gates). CI never hits live websites, which are flaky and governed by their terms; live-site smoke tests stay manual. Bench results generate the catalog's scores and "recommended" badges.

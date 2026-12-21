@@ -25,11 +25,11 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 **Goal:** a skeleton everyone can build on, and evidence that the riskiest techniques work before we commit to them.
 
 - [x] Repository: npm workspaces, TypeScript strict, ESLint and Prettier, Vitest, layout from `architecture.md` (ADR-010)
-- [ ] CI on GitHub Actions: lint, typecheck and tests on Windows, macOS and Linux
-- [ ] Community files: LICENSE (decide ADR-009), CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md, issue and PR templates
+- [ ] CI on GitHub Actions: lint, typecheck and tests on Windows, macOS and Linux. 🟡 Workflow written (`.github/workflows/ci.yml`), not yet run on GitHub
+- [ ] Community files: LICENSE (decide ADR-009), CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md, issue and PR templates. 🟡 All but LICENSE are in
 - [x] 🔬 Spike A, embedded browser control: an Electron window with a `WebContentsView` in its own session partition; through CDP, navigate, click an element by ref, type text, read URL and title (ADR-001, ADR-002)
 - [x] 🔬 Spike B, page snapshot: accessibility-tree snapshot with numbered refs for interactive elements; measure its size on 10 real sites; target a median of 3k tokens or less (ADR-004)
-- [ ] 🔬 Spike C, local inference: (a) OpenAI-compatible client against Atomic Chat, Ollama and LM Studio with JSON-schema output; (b) node-llama-cpp in an Electron `utilityProcess`, loading a GGUF on the GPU with grammar-constrained JSON (ADR-003, ADR-005)
+- [ ] 🔬 Spike C, local inference: (a) OpenAI-compatible client against Atomic Chat, Ollama and LM Studio with JSON-schema output; (b) node-llama-cpp in an Electron `utilityProcess`, loading a GGUF on the GPU with grammar-constrained JSON (ADR-003, ADR-005). 🟡 Client, presets, detection and JSON repair are written and unit-tested; not yet run against a real server, and (b) waits for a model choice (`docs/spikes/spike-c-inference.md`)
 - [x] Bench skeleton: fixture sites served on localhost, and a runner that records success, steps, time and tokens per model (ADR-007)
 
 **Done when:** `npm run dev` opens the app with an embedded browser and a prompt box; each spike has a short write-up in `docs/spikes/`; ADR-001 to ADR-005 are Accepted or revised.
@@ -44,6 +44,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 - [x] Action schema v1 (`navigate`, `click`, `type`, `select`, `press`, `scroll`, `wait`, `extract`, `ask_user`, `done`, `fail`) as zod schemas exported to JSON Schema
 - [ ] Executor loop with a maximum number of iterations, timeouts, and a retry when a ref has gone stale
+- [ ] Snapshot follow-ups from spike B: visible area first, long lists collapsed, so long pages stay near 3k tokens
 - [ ] Provider: OpenAI-compatible client with a configurable base URL and model, and presets for Atomic Chat, Ollama, LM Studio and llama-server
 - [ ] UI: instruction box, embedded browser, live action log (thought, action, result), Stop button
 - [x] Highlight the target element before each action, so the user sees what is about to be clicked
@@ -158,3 +159,4 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 ## Changelog
 
 - 2026-12-20: initial roadmap.
+- 2026-12-21: M0 under way. Spikes A and B done (ADR-001, 002, 004 and 007 accepted); npm workspaces replace pnpm (ADR-010); action schema v1 and target highlighting landed early from M1; spike B follow-ups added to M1.
