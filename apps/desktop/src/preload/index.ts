@@ -4,6 +4,7 @@ import {
   type AgentEventView,
   type AutoBrowseApi,
   type BrowserState,
+  type DexterView,
   type ModelsState,
 } from '../shared/ipc';
 
@@ -31,6 +32,11 @@ const api: AutoBrowseApi = {
   useModel: (choice) => ipcRenderer.invoke(IPC.useModel, choice),
   searchHub: (query) => ipcRenderer.invoke(IPC.searchHub, query),
   listHubFiles: (repo) => ipcRenderer.invoke(IPC.listHubFiles, repo),
+
+  dexterState: () => ipcRenderer.invoke(IPC.dexterState),
+  onDexterChanged: (listener) => subscribe<DexterView>(IPC.dexterChanged, listener),
+  installDexter: () => ipcRenderer.invoke(IPC.dexterInstall),
+  setDexterEnabled: (enabled) => ipcRenderer.invoke(IPC.dexterSetEnabled, enabled),
 
   runGoal: (goal) => ipcRenderer.invoke(IPC.runGoal, goal),
   stopGoal: () => ipcRenderer.send(IPC.stopGoal),

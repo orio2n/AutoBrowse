@@ -68,7 +68,17 @@ export const failAction = z.object({
   reason: z.string().min(1),
 });
 
-export const action = z.discriminatedUnion('type', [
+/** Handed to the mouse model (Dexter-1) when one is running; never offered otherwise. */
+export const gestureAction = z.object({
+  type: z.literal('gesture'),
+  instruction: z
+    .string()
+    .min(3)
+    .max(160)
+    .describe('One short English sentence: the mouse task and the thing on screen it applies to'),
+});
+
+const coreActions = [
   navigateAction,
   clickAction,
   typeAction,
@@ -80,7 +90,10 @@ export const action = z.discriminatedUnion('type', [
   askUserAction,
   doneAction,
   failAction,
-]);
+] as const;
+
+export const action = z.discriminatedUnion('type', [...coreActions, gestureAction]);
+const coreAction = z.discriminatedUnion('type', [...coreActions]);
 
 export type Action = z.infer<typeof action>;
 export type ActionType = Action['type'];
@@ -100,9 +113,18 @@ export const decision = z.object({
 
 export type Decision = z.infer<typeof decision>;
 
+const coreDecision = decision.extend({ action: coreAction });
+
+export interface DecisionSchemaOptions {
+  /** Offer the `gesture` action (only when a mouse model is running). */
+  gesture?: boolean;
+}
+
 /** JSON Schema of a decision, for grammar-constrained or `response_format` generation. */
-export function decisionJsonSchema(): Record<string, unknown> {
-  return z.toJSONSchema(decision, { target: 'draft-7' }) as Record<string, unknown>;
+export function decisionJsonSchema(options: DecisionSchemaOptions = {}): Record<string, unknown> {
+  return z.toJSONSchema(options.gesture ? decision : coreDecision, {
+    target: 'draft-7',
+  }) as Record<string, unknown>;
 }
 
 /** Actions that touch the page, as opposed to control actions the agent loop handles itself. */
@@ -149,5 +171,7 @@ export function describeAction(value: Action): string {
       return `Done: ${value.result}`;
     case 'fail':
       return `Give up: ${value.reason}`;
+    case 'gesture':
+      return `Gesture: ${value.instruction}`;
   }
 }

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import type { Fit, HubFileView, HubResultView, ModelCardView, ModelsState } from '../../shared/ipc';
 import { api } from './api';
+import { DexterSection } from './DexterSection';
 import { formatBytes, formatCount } from './format';
 
 const FIT_LABEL: Record<Fit, string> = {
@@ -32,6 +33,8 @@ export function ModelsPanel({ state }: { state: ModelsState | null }) {
           ))}
         </>
       )}
+      <div className="label">Mouse model (optional)</div>
+      <DexterSection />
       <div className="label">Catalog</div>
       {rest.map((m) => (
         <ModelCard key={m.id} model={m} activeId={activeId} />

@@ -52,6 +52,57 @@ export interface BrowserDriver {
   currentUrl(): Promise<string>;
 }
 
+/** A rectangle in CSS pixels of the viewport. */
+export interface ViewRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The pointer's buttons and position, in CSS pixels of the viewport. */
+export interface PointerState {
+  x: number;
+  y: number;
+  left: boolean;
+  right: boolean;
+  /** Wheel lines to turn with this state; positive scrolls up (away from the user). */
+  wheelLines?: number;
+}
+
+/** What lies under a point of the page, for safety gates on pixel-level input. */
+export interface PointTarget {
+  role: string;
+  name: string;
+  /** Where a link under the point leads. */
+  href?: string;
+}
+
+/**
+ * Pixel-level access to a page, for a mouse model that watches frames and moves a pointer
+ * (Dexter-1). Separate from `BrowserDriver` because only CDP drivers can offer it.
+ */
+export interface PointerSurface {
+  viewportSize(): Promise<{ width: number; height: number }>;
+  /** A JPEG of `rect` that is exactly `rect.w` × `rect.h` pixels, whatever the screen scale. */
+  captureJpeg(rect: ViewRect, quality: number): Promise<Uint8Array>;
+  /** Move the pointer and press or release buttons to match `state`. */
+  pointer(state: PointerState): Promise<void>;
+  /** Draw a visible pointer at `point` (null removes it). It ignores clicks and screen readers. */
+  showCursor(point: { x: number; y: number } | null): Promise<void>;
+  /** The control under a point, or null over empty space. */
+  describePoint(x: number, y: number): Promise<PointTarget | null>;
+}
+
+export function isPointerSurface(value: unknown): value is PointerSurface {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as PointerSurface).captureJpeg === 'function' &&
+    typeof (value as PointerSurface).pointer === 'function'
+  );
+}
+
 /** Minimal CDP connection: Electron's `webContents.debugger` and Playwright's `CDPSession` both fit. */
 export interface CdpTransport {
   send<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T>;

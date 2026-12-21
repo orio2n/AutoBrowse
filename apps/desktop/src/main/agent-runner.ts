@@ -1,6 +1,7 @@
 import { runGoal } from '@autobrowse/agent';
 import type { AgentEventView, AgentRequest } from '../shared/ipc';
 import type { AutomationBrowser } from './automation-browser';
+import type { DexterService } from './dexter';
 import type { ModelService } from './models';
 
 type RequestInput =
@@ -16,6 +17,7 @@ export class AgentRunner {
   constructor(
     private readonly browser: AutomationBrowser,
     private readonly models: ModelService,
+    private readonly dexter: DexterService,
     private readonly send: (event: AgentEventView) => void,
   ) {}
 
@@ -39,7 +41,12 @@ export class AgentRunner {
 
     const controller = new AbortController();
     this.controller = controller;
-    this.send({ type: 'started', goal, model: provider.model });
+    const hands = this.dexter.hands;
+    this.send({
+      type: 'started',
+      goal,
+      model: hands ? `${provider.model} + ${hands.name}` : provider.model,
+    });
     try {
       await runGoal({
         goal,
@@ -47,6 +54,7 @@ export class AgentRunner {
         provider,
         signal: controller.signal,
         maxSteps: 25,
+        ...(hands ? { hands } : {}),
         onEvent: (event) => this.send(event),
         confirm: async (request) =>
           (await this.request({

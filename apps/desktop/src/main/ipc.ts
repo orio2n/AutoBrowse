@@ -18,6 +18,7 @@ import {
 } from '../shared/ipc';
 import type { AgentRunner } from './agent-runner';
 import type { AutomationBrowser } from './automation-browser';
+import type { DexterService } from './dexter';
 import type { ModelService } from './models';
 
 const HANDLED_CHANNELS = [
@@ -32,6 +33,9 @@ const HANDLED_CHANNELS = [
   IPC.useModel,
   IPC.searchHub,
   IPC.listHubFiles,
+  IPC.dexterState,
+  IPC.dexterInstall,
+  IPC.dexterSetEnabled,
   IPC.runGoal,
 ];
 const LISTENED_CHANNELS = [
@@ -74,6 +78,7 @@ export function registerIpc(
   ui: WebContents,
   browser: AutomationBrowser,
   models: ModelService,
+  dexter: DexterService,
   agent: AgentRunner,
 ): void {
   for (const channel of HANDLED_CHANNELS) ipcMain.removeHandler(channel);
@@ -201,6 +206,20 @@ export function registerIpc(
     if (!ui.isDestroyed()) ui.send(IPC.modelsChanged, state);
   });
   ui.once('destroyed', unsubscribe);
+
+  // ── mouse model ──────────────────────────────────────────────────────────
+
+  ipcMain.handle(IPC.dexterState, (event) => (fromUi(event) ? dexter.state() : undefined));
+  ipcMain.handle(IPC.dexterInstall, async (event) => {
+    if (fromUi(event)) await dexter.install();
+  });
+  ipcMain.handle(IPC.dexterSetEnabled, async (event, enabled: unknown) => {
+    if (fromUi(event) && typeof enabled === 'boolean') await dexter.setEnabled(enabled);
+  });
+  const unsubscribeDexter = dexter.onChange((state) => {
+    if (!ui.isDestroyed()) ui.send(IPC.dexterChanged, state);
+  });
+  ui.once('destroyed', unsubscribeDexter);
 
   // ── agent ────────────────────────────────────────────────────────────────
 

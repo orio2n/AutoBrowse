@@ -4,9 +4,13 @@ import type {
   BrowserDriver,
   CdpTransport,
   PageSnapshot,
+  PointerState,
+  PointerSurface,
+  PointTarget,
   ScrollDirection,
   SnapshotElement,
   TypeOptions,
+  ViewRect,
 } from './types';
 
 export interface CdpDriverOptions {
@@ -26,18 +30,59 @@ interface EvaluateResult<T> {
 
 const SETTLE_MS = 150;
 
+/** Chromium scrolls about 100 px per wheel notch of 3 lines. */
+const WHEEL_LINE_PX = 40;
+/** Two presses this close in time and space make a double click. */
+const DOUBLE_CLICK_MS = 500;
+const DOUBLE_CLICK_PX = 5;
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The visible pointer: an arrow in a closed shadow root that ignores pointer events and is hidden
+ * from the accessibility tree, so it changes neither what the page receives nor the snapshot.
+ */
+const CURSOR_SCRIPT = `(point) => {
+  const id = '__autobrowse_pointer';
+  let host = document.getElementById(id);
+  if (!point) { host?.remove(); return; }
+  if (!host) {
+    host = document.createElement('div');
+    host.id = id;
+    host.setAttribute('aria-hidden', 'true');
+    host.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;';
+    const root = host.attachShadow({ mode: 'closed' });
+    root.innerHTML = '<svg width="16" height="24" viewBox="0 0 16 24" style="display:block;pointer-events:none"><path d="M1 1 L1 18 L5 14 L8 21 L11 20 L8 13 L13 13 Z" fill="#fff" stroke="#000" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+  }
+  if (!host.isConnected) document.documentElement.appendChild(host);
+  host.style.transform = 'translate(' + (point.x - 1) + 'px,' + (point.y - 1) + 'px)';
+}`;
+
+/** The nearest control under a point: its role and an accessible-ish name. */
+const DESCRIBE_POINT_SCRIPT = `(x, y) => {
+  let node = document.elementFromPoint(x, y);
+  if (!node) return null;
+  const control = node.closest('a,button,input,select,textarea,summary,label,[role],[onclick],[tabindex]') || node;
+  const tag = control.tagName.toLowerCase();
+  const implicit = { a: 'link', button: 'button', select: 'combobox', textarea: 'textbox', summary: 'button', label: 'label' };
+  let role = control.getAttribute('role') || implicit[tag] || (tag === 'input' ? (['button','submit','reset'].includes(control.type) ? 'button' : control.type === 'checkbox' ? 'checkbox' : 'textbox') : tag);
+  const text = (control.getAttribute('aria-label') || control.innerText || control.value || control.title || control.alt || '').replace(/\\s+/g, ' ').trim();
+  const link = control.closest('a[href]');
+  return link ? { role, name: text.slice(0, 120), href: link.href } : { role, name: text.slice(0, 120) };
+}`;
 
 /**
  * BrowserDriver over the Chrome DevTools Protocol (ADR-002). Works with any `CdpTransport`
  * attached to one page: Electron's `webContents.debugger` or a Playwright `CDPSession`.
  */
-export class CdpDriver implements BrowserDriver {
+export class CdpDriver implements BrowserDriver, PointerSurface {
   private elements = new Map<number, SnapshotElement>();
   private mainFrameId: string | undefined;
   private loading = false;
   private loadWaiters: (() => void)[] = [];
   private initialized = false;
+  private pointerState: PointerState = { x: 0, y: 0, left: false, right: false };
+  private lastPress: { at: number; x: number; y: number; count: number } | null = null;
 
   constructor(
     private readonly cdp: CdpTransport,
@@ -218,6 +263,99 @@ export class CdpDriver implements BrowserDriver {
 
   async currentUrl(): Promise<string> {
     return this.evaluate<string>('location.href');
+  }
+
+  // ── pixel-level access, for the Dexter mouse model ──────────────────────
+
+  async viewportSize(): Promise<{ width: number; height: number }> {
+    await this.init();
+    const { width, height } = await this.evaluate<{ width: number; height: number }>(
+      '({ width: innerWidth, height: innerHeight })',
+    );
+    return { width, height };
+  }
+
+  async captureJpeg(rect: ViewRect, quality: number): Promise<Uint8Array> {
+    await this.init();
+    const scale = await this.evaluate<number>('devicePixelRatio');
+    // Clip coordinates count from the top of the document, not of the viewport.
+    const scroll = await this.evaluate<{ x: number; y: number }>('({ x: scrollX, y: scrollY })');
+    const { data } = await this.cdp.send<{ data: string }>('Page.captureScreenshot', {
+      format: 'jpeg',
+      quality,
+      clip: {
+        x: rect.x + scroll.x,
+        y: rect.y + scroll.y,
+        width: rect.w,
+        height: rect.h,
+        scale: 1 / scale,
+      },
+    });
+    return new Uint8Array(Buffer.from(data, 'base64'));
+  }
+
+  async pointer(state: PointerState): Promise<void> {
+    await this.init();
+    const previous = this.pointerState;
+    const buttons = (s: PointerState) => (s.left ? 1 : 0) | (s.right ? 2 : 0);
+    const at = { x: state.x, y: state.y };
+    if (state.x !== previous.x || state.y !== previous.y) {
+      const held = previous.left ? 'left' : previous.right ? 'right' : 'none';
+      await this.cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        ...at,
+        button: held,
+        buttons: buttons(previous),
+      });
+    }
+    for (const button of ['left', 'right'] as const) {
+      if (state[button] === previous[button]) continue;
+      const next = { ...this.pointerState, [button]: state[button] };
+      let clickCount: number;
+      if (state[button]) {
+        const now = Date.now();
+        const last = this.lastPress;
+        clickCount =
+          last &&
+          now - last.at < DOUBLE_CLICK_MS &&
+          Math.abs(last.x - state.x) <= DOUBLE_CLICK_PX &&
+          Math.abs(last.y - state.y) <= DOUBLE_CLICK_PX
+            ? last.count + 1
+            : 1;
+        this.lastPress = { at: now, x: state.x, y: state.y, count: clickCount };
+      } else {
+        clickCount = this.lastPress?.count ?? 1;
+      }
+      await this.cdp.send('Input.dispatchMouseEvent', {
+        type: state[button] ? 'mousePressed' : 'mouseReleased',
+        ...at,
+        button,
+        buttons: buttons(next),
+        clickCount,
+      });
+      this.pointerState = next;
+    }
+    if (state.wheelLines) {
+      await this.cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseWheel',
+        ...at,
+        deltaX: 0,
+        deltaY: -state.wheelLines * WHEEL_LINE_PX,
+      });
+    }
+    this.pointerState = { x: state.x, y: state.y, left: state.left, right: state.right };
+  }
+
+  async showCursor(point: { x: number; y: number } | null): Promise<void> {
+    await this.init();
+    await this.evaluate(`(${CURSOR_SCRIPT})(${JSON.stringify(point)})`).catch(() => undefined);
+  }
+
+  async describePoint(x: number, y: number): Promise<PointTarget | null> {
+    await this.init();
+    return this.evaluate<PointTarget | null>(
+      `(${DESCRIBE_POINT_SCRIPT})(${Number(x)}, ${Number(y)})`,
+    );
   }
 
   // ── internals ────────────────────────────────────────────────────────────

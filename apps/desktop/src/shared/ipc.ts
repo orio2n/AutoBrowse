@@ -19,6 +19,10 @@ export const IPC = {
   useModel: 'models:use',
   searchHub: 'models:search-hub',
   listHubFiles: 'models:list-hub-files',
+  dexterState: 'dexter:state',
+  dexterChanged: 'dexter:changed',
+  dexterInstall: 'dexter:install',
+  dexterSetEnabled: 'dexter:set-enabled',
   runGoal: 'agent:run',
   stopGoal: 'agent:stop',
   answerAgent: 'agent:answer',
@@ -130,6 +134,28 @@ export interface HubFileView {
   fit: Fit;
 }
 
+// ── mouse model (Dexter-1) ─────────────────────────────────────────────────
+
+export type DexterStatus = 'off' | 'installing' | 'starting' | 'ready' | 'error';
+
+export interface DexterView {
+  /** The model folder, found or expected. */
+  modelDir: string;
+  modelFound: boolean;
+  modelSizeBytes: number;
+  /** Files the server needs that the folder lacks. */
+  missingFiles: string[];
+  /** The Python server from github.com/Steelman-Labs/dexter. */
+  serverDir: string;
+  serverInstalled: boolean;
+  /** The user wants the agent to use Dexter (remembered between launches). */
+  enabled: boolean;
+  status: DexterStatus;
+  detail?: string;
+  /** Last lines of the server or installer output. */
+  log: string[];
+}
+
 // ── agent ──────────────────────────────────────────────────────────────────
 
 export type AgentRequest =
@@ -162,6 +188,13 @@ export interface AutoBrowseApi {
   useModel(choice: ActiveModelChoice): Promise<void>;
   searchHub(query: string): Promise<HubResultView[]>;
   listHubFiles(repo: string): Promise<HubFileView[]>;
+
+  dexterState(): Promise<DexterView>;
+  onDexterChanged(listener: (state: DexterView) => void): () => void;
+  /** Clone and install the Dexter server (downloads several GB). */
+  installDexter(): Promise<void>;
+  /** Start (true) or stop (false) Dexter for the agent. */
+  setDexterEnabled(enabled: boolean): Promise<void>;
 
   runGoal(goal: string): Promise<void>;
   stopGoal(): void;

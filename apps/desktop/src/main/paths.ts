@@ -23,3 +23,12 @@ export function modelsDir(): string {
 export function settingsPath(): string {
   return join(dataDir(), 'settings.json');
 }
+
+/** Helper programs AutoBrowse installs on request, such as the Dexter server. */
+export function runtimesDir(): string {
+  return join(dataDir(), 'runtimes');
+}
+
+export function dexterSettingsPath(): string {
+  return join(dataDir(), 'dexter.json');
+}

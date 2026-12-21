@@ -1,4 +1,4 @@
-import type { BrowserDriver } from '@autobrowse/browser';
+import { isPointerSurface, type BrowserDriver, type PointerSurface } from '@autobrowse/browser';
 import { chatJson, type LlmProvider } from '@autobrowse/inference';
 import { errorMessage } from '@autobrowse/shared';
 import {
@@ -11,6 +11,7 @@ import {
 } from './actions';
 import { executeAction } from './execute';
 import { gateFor, type Gate } from './gates';
+import { gestureSucceeded, pressGuard, type Hands } from './hands';
 import { renderExtraction, renderTurn, type HistoryEntry } from './prompts';
 
 /**
@@ -45,6 +46,10 @@ export interface RunGoalOptions {
   signal?: AbortSignal;
   maxSteps?: number;
   allowedDomains?: string[];
+  /** A mouse model for the `gesture` action. Offered to the planner only when set. */
+  hands?: Hands;
+  /** Where the hands act; defaults to the driver when it offers pixel-level access. */
+  pointerSurface?: PointerSurface;
 }
 
 export interface RunResult {
@@ -65,7 +70,9 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
   const maxSteps = options.maxSteps ?? 20;
   const emit = options.onEvent ?? (() => undefined);
   const history: HistoryEntry[] = [];
-  const schema = { name: 'decision', schema: decisionJsonSchema() };
+  const surface = options.pointerSurface ?? (isPointerSurface(driver) ? driver : undefined);
+  const hands = surface ? options.hands : undefined;
+  const schema = { name: 'decision', schema: decisionJsonSchema({ gesture: Boolean(hands) }) };
   let tokens = 0;
   let step = 0;
   let repeats = 0;
@@ -108,6 +115,7 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
             elementCount: snapshot.elements.size,
             history,
             note,
+            gesture: Boolean(hands),
           }),
           jsonSchema: schema,
           maxTokens: 400,
@@ -158,6 +166,54 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
           record({ description, ok: true, message: `Found: ${response.content.trim()}` });
           continue;
         }
+      }
+
+      if (action.type === 'gesture') {
+        if (!hands || !surface) {
+          record({
+            description,
+            ok: false,
+            message: 'No mouse model is running: use click, type or select',
+          });
+          continue;
+        }
+        // An instruction that names something irreversible is approved up front, like a click.
+        const gate = gateFor(
+          { type: 'click', ref: 0 },
+          { target: { role: 'button', name: action.instruction } },
+        );
+        let approved = false;
+        if (gate) {
+          emit({ type: 'gate', step, gate, description });
+          approved = await options.confirm({ gate, action, description });
+          if (signal?.aborted) return finish('stopped', 'Stopped by the user');
+          if (!approved) {
+            record({
+              description,
+              ok: false,
+              message: 'The user refused this action. Do not try it again.',
+            });
+            continue;
+          }
+        }
+        const before = await driver.currentUrl().catch(() => '');
+        const result = await hands.perform(action.instruction, surface, {
+          ...(signal ? { signal } : {}),
+          checkPress: pressGuard(surface, {
+            approved,
+            ...(options.allowedDomains ? { allowedDomains: options.allowedDomains } : {}),
+          }),
+        });
+        if (signal?.aborted) return finish('stopped', 'Stopped by the user');
+        const after = await driver.currentUrl().catch(() => '');
+        const change =
+          after && after !== before ? ` → the page is now ${after}` : ' → same address';
+        record({
+          description,
+          ok: gestureSucceeded(result),
+          message: `${result.message}${change}`,
+        });
+        continue;
       }
 
       if (!isBrowserAction(action)) continue;

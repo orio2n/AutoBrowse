@@ -4,9 +4,10 @@ import { app, BaseWindow, shell, WebContentsView } from 'electron';
 import { IPC } from '../shared/ipc';
 import { AgentRunner } from './agent-runner';
 import { AutomationBrowser } from './automation-browser';
+import { DexterService } from './dexter';
 import { registerIpc } from './ipc';
 import { ModelService } from './models';
-import { modelsDir, settingsPath } from './paths';
+import { dexterSettingsPath, modelsDir, runtimesDir, settingsPath } from './paths';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -14,6 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 app.setName('AutoBrowse');
 
 const models = new ModelService(modelsDir(), settingsPath());
+const dexter = new DexterService(modelsDir(), runtimesDir(), dexterSettingsPath());
 
 function createWindow(): void {
   const window = new BaseWindow({
@@ -46,10 +48,10 @@ function createWindow(): void {
   layout();
   window.on('resize', layout);
 
-  const agent = new AgentRunner(browser, models, (event) => {
+  const agent = new AgentRunner(browser, models, dexter, (event) => {
     if (!ui.webContents.isDestroyed()) ui.webContents.send(IPC.agentEvent, event);
   });
-  registerIpc(ui.webContents, browser, models, agent);
+  registerIpc(ui.webContents, browser, models, dexter, agent);
 
   // Links in our own UI open in the user's default browser, never inside the app.
   ui.webContents.setWindowOpenHandler(({ url }) => {
@@ -72,6 +74,7 @@ function createWindow(): void {
 void app.whenReady().then(() => {
   createWindow();
   void models.init();
+  void dexter.init();
   app.on('activate', () => {
     if (BaseWindow.getAllWindows().length === 0) createWindow();
   });
@@ -83,4 +86,6 @@ app.on('window-all-closed', () => {
 
 app.on('will-quit', () => {
   void models.dispose();
+  // The Dexter server is a child process: never leave it running after the app.
+  void dexter.dispose();
 });
