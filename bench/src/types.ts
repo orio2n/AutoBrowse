@@ -1,4 +1,4 @@
-import type { BrowserDriver } from '@autobrowse/browser';
+import type { BrowserDriver, PointerSurface } from '@autobrowse/browser';
 import type { Page } from 'playwright-core';
 
 /** Difficulty levels (ADR-007). */
@@ -34,13 +34,26 @@ export interface BenchTask {
   solution: string[];
   /** Expected answer for question tasks, returned by the scripted agent. */
   answer?: string;
+  /**
+   * The task needs pixel-level mouse work (a mouse model such as Dexter-1): it only runs when the
+   * bench has hands. Its reference solution is `pointerSolution` instead of `solution`.
+   */
+  needsHands?: boolean;
+  pointerSolution?: (pointer: PointerSurface, locate: Locate) => Promise<void>;
 }
+
+/** Viewport box of the element matching a CSS selector. For reference solutions only. */
+export type Locate = (
+  selector: string,
+) => Promise<{ x: number; y: number; width: number; height: number }>;
 
 export interface AgentContext {
   driver: BrowserDriver;
   task: BenchTask;
   signal: AbortSignal;
   maxSteps: number;
+  /** For the scripted agent's pointer solutions; model agents must not use it. */
+  locate: Locate;
 }
 
 export interface AgentRun {

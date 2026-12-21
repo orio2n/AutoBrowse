@@ -54,6 +54,15 @@ AutoBrowse ships its own runtime (llama.cpp through [node-llama-cpp](https://git
 | [LM Studio](https://lmstudio.ai/) | `http://localhost:1234/v1` |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` | `http://localhost:8080/v1` |
 
+## Optional mouse model: Dexter-1
+
+Some pages cannot be driven through numbered elements: sliders built from plain `div`s, drag and drop, maps, canvases. For those, AutoBrowse can hand the mouse work to [Dexter-1 0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) by Steelman Labs, a small model that watches the page and moves a pointer. The chat model still plans; it gets one more action, `gesture`, such as *"Drag the parcel into the drop zone"*.
+
+- Dexter acts only inside the embedded browser, with a visible pointer, and never takes over your own mouse.
+- Every press it makes goes through the same safety checks as a click.
+- It needs its own Python server ([Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter)), which AutoBrowse installs on request from the Models tab (about 4 GB with PyTorch), and an NVIDIA GPU.
+- Put a download of the model in `models/Dexter-1-0.8B` inside the data folder, then turn it on in **Models → Mouse model**.
+
 ## Architecture
 
 ```mermaid

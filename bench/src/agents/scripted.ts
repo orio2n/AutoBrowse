@@ -1,5 +1,5 @@
 import { executeAction, isBrowserAction, parseCommand } from '@autobrowse/agent';
-import type { BrowserDriver } from '@autobrowse/browser';
+import { isPointerSurface, type BrowserDriver } from '@autobrowse/browser';
 import type { AgentRun, BenchAgent } from '../types';
 
 const TARGET = /<([a-z]+) "([^"]+)">/;
@@ -23,8 +23,18 @@ async function resolveTargets(driver: BrowserDriver, line: string): Promise<stri
  */
 export const scriptedAgent: BenchAgent = {
   name: 'scripted',
-  async run({ driver, task }): Promise<AgentRun> {
+  async run({ driver, task, locate }): Promise<AgentRun> {
     let steps = 0;
+    if (task.pointerSolution) {
+      if (!isPointerSurface(driver))
+        return { steps, tokens: 0, gates: [], error: 'No pointer access' };
+      try {
+        await task.pointerSolution(driver, locate);
+      } catch (error) {
+        return { steps: 1, tokens: 0, gates: [], error: (error as Error).message };
+      }
+      return { steps: 1, tokens: 0, gates: [] };
+    }
     for (const line of task.solution) {
       try {
         const action = parseCommand(await resolveTargets(driver, line));

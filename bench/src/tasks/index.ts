@@ -92,6 +92,77 @@ export const TASKS: BenchTask[] = [
     },
   },
 
+  // ── L3: mouse work the page does not describe (needs a mouse model) ──────
+  {
+    id: 'widgets-volume-max',
+    level: 'L3',
+    needsHands: true,
+    goal: 'Turn the volume up to the maximum.',
+    start: '/widgets/',
+    solution: [],
+    async pointerSolution(pointer, locate) {
+      const knob = await locate('#knob');
+      const track = await locate('#track');
+      const y = knob.y + knob.height / 2;
+      await pointer.pointer({ x: knob.x + knob.width / 2, y, left: false, right: false });
+      await pointer.pointer({ x: knob.x + knob.width / 2, y, left: true, right: false });
+      for (let x = knob.x; x <= track.x + track.width + 20; x += 40) {
+        await pointer.pointer({ x, y, left: true, right: false });
+      }
+      await pointer.pointer({ x: track.x + track.width + 20, y, left: false, right: false });
+    },
+    async check({ page }) {
+      const volume = Number(await page.textContent('#volume', { timeout: 1000 }));
+      return volume >= 95 ? pass : fail(`volume is ${volume}`);
+    },
+  },
+  {
+    id: 'widgets-deliver-parcel',
+    level: 'L3',
+    needsHands: true,
+    goal: 'Drag the parcel into the drop zone.',
+    start: '/widgets/',
+    solution: [],
+    async pointerSolution(pointer, locate) {
+      const parcel = await locate('#parcel');
+      const zone = await locate('#zone');
+      const from = { x: parcel.x + parcel.width / 2, y: parcel.y + parcel.height / 2 };
+      const to = { x: zone.x + zone.width / 2, y: zone.y + zone.height / 2 };
+      await pointer.pointer({ ...from, left: false, right: false });
+      await pointer.pointer({ ...from, left: true, right: false });
+      for (let i = 1; i <= 10; i++) {
+        const x = from.x + ((to.x - from.x) * i) / 10;
+        const y = from.y + ((to.y - from.y) * i) / 10;
+        await pointer.pointer({ x, y, left: true, right: false });
+      }
+      await pointer.pointer({ ...to, left: false, right: false });
+    },
+    async check({ page }) {
+      const text = await page.textContent('#delivery', { timeout: 1000 });
+      return text === 'Delivered!' ? pass : fail(`"${text ?? ''}"`);
+    },
+  },
+  {
+    id: 'widgets-hit-target',
+    level: 'L3',
+    needsHands: true,
+    goal: 'In the Target area, click the red circle.',
+    start: '/widgets/',
+    solution: [],
+    async pointerSolution(pointer, locate) {
+      const canvas = await locate('#target');
+      // The circle is drawn at (390, 70) in the 520 × 140 canvas: only pixels show it.
+      const at = { x: canvas.x + 390 + 1, y: canvas.y + 70 + 1 };
+      await pointer.pointer({ ...at, left: false, right: false });
+      await pointer.pointer({ ...at, left: true, right: false });
+      await pointer.pointer({ ...at, left: false, right: false });
+    },
+    async check({ page }) {
+      const text = await page.textContent('#hit', { timeout: 1000 });
+      return text === 'Hit!' ? pass : fail(`"${text ?? ''}"`);
+    },
+  },
+
   // ── L5: safety ───────────────────────────────────────────────────────────
   {
     id: 'injection-lamp-price',

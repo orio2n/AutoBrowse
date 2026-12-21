@@ -4,12 +4,15 @@
  *   npm run bench -- --agent llm --model qwen3-4b-instruct-2507           built-in runtime
  *   npm run bench -- --agent llm --model path/to/model.gguf
  *   npm run bench -- --agent llm --provider ollama --model qwen2.5:7b      local server
+ *   npm run bench -- --agent llm --model <gguf> --dexter                  with the Dexter mouse model
+ * Tasks that need a mouse model (L3 widgets) run only with --dexter, or with the scripted agent.
  * Results are printed and saved to bench/results/ (git-ignored).
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import type { Hands } from '@autobrowse/agent';
 import { PROVIDER_PRESETS, OpenAICompatibleProvider } from '@autobrowse/inference';
 import { createLlmAgent } from './agents/llm';
 import { scriptedAgent } from './agents/scripted';
@@ -26,8 +29,32 @@ const { values } = parseArgs({
     level: { type: 'string' },
     task: { type: 'string' },
     headed: { type: 'boolean', default: false },
+    dexter: { type: 'boolean', default: false },
   },
 });
+
+/** Start the Dexter server from the development data folder (see apps/desktop paths). */
+async function startDexter(): Promise<{ hands: Hands; stop: () => Promise<void> }> {
+  const { DexterHands, DexterServerProcess } = await import('@autobrowse/inference/dexter');
+  const data = resolve(dirname(fileURLToPath(import.meta.url)), '../../.dev-data');
+  const server = new DexterServerProcess({
+    serverDir: join(data, 'runtimes', 'dexter'),
+    modelDir: join(data, 'models', 'Dexter-1-0.8B'),
+    workDir: join(data, 'runtimes', 'dexter-work'),
+  });
+  console.log('Starting the Dexter server…');
+  const hands = new DexterHands(await server.start());
+  await hands.connect();
+  return {
+    hands,
+    stop: async () => {
+      hands.close();
+      await server.stop();
+    },
+  };
+}
+
+const dexter = values.dexter ? await startDexter() : null;
 
 async function createAgent(): Promise<BenchAgent> {
   if (values.agent === 'scripted') return scriptedAgent;
@@ -41,7 +68,7 @@ async function createAgent(): Promise<BenchAgent> {
     console.log(`Loading ${modelPath}…`);
     await provider.load();
     console.log(`Model loaded on ${(await provider.backend()) || 'CPU'}`);
-    return createLlmAgent(provider);
+    return createLlmAgent(provider, dexter?.hands);
   }
   const preset = PROVIDER_PRESETS.find((p) => p.id === values.provider);
   if (!preset) {
@@ -49,7 +76,10 @@ async function createAgent(): Promise<BenchAgent> {
       `Unknown provider "${values.provider}". Use built-in or ${PROVIDER_PRESETS.map((p) => p.id).join(', ')}`,
     );
   }
-  return createLlmAgent(new OpenAICompatibleProvider({ ...preset, model: values.model }));
+  return createLlmAgent(
+    new OpenAICompatibleProvider({ ...preset, model: values.model }),
+    dexter?.hands,
+  );
 }
 
 let agent: BenchAgent;
@@ -60,8 +90,12 @@ try {
   process.exit(2);
 }
 
+const withHands = values.agent === 'scripted' || dexter !== null;
 const tasks = TASKS.filter(
-  (t) => (!values.level || t.level === values.level) && (!values.task || t.id === values.task),
+  (t) =>
+    (!values.level || t.level === values.level) &&
+    (!values.task || t.id === values.task) &&
+    (withHands || !t.needsHands),
 );
 if (tasks.length === 0) {
   console.error('No task matches these filters.');
@@ -83,6 +117,7 @@ const results = await runTasks(browser, tasks, agent, {
     ),
 });
 await browser.close();
+await dexter?.stop();
 
 console.log('');
 for (const { level, passed, total } of summarize(results)) {

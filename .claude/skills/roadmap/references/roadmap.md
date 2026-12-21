@@ -91,6 +91,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - [ ] Built-in runtime: node-llama-cpp in a `utilityProcess`, automatic GPU backend selection, crash isolation and restart (ADR-003). 🟡 Runs in the main process with automatic GPU selection; isolation still to do
 - [ ] Onboarding wizard: hardware check → recommended model → download → demo task on a bundled fixture page
 - [ ] 🔬 Vision models (optional): VLM support (GGUF + mmproj) for screenshot reasoning on canvas-heavy pages
+- [ ] Mouse model (optional): Dexter-1 0.8B as the agent's "hands" for gestures the accessibility tree cannot express (ADR-011). 🟡 Client, `gesture` action, press gates, server install and start, Models-tab section and three L3 bench tasks landed; bench results with the real model and an in-app model download still to do
 
 **Done when:** on fresh Windows, macOS and Linux machines, a non-developer goes from installer to a successful demo task with no terminal and no other app; catalog rankings come from bench results.
 
@@ -164,3 +165,4 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - 2026-12-21: M0 under way. Spikes A and B done (ADR-001, 002, 004 and 007 accepted); npm workspaces replace pnpm (ADR-010); action schema v1 and target highlighting landed early from M1; spike B follow-ups added to M1.
 - 2026-12-21: first natural-language runs on real Wikipedia with a model the user supplied (Qwen2.5-VL 7B): 3/3 goals done; bench 6/7.
 - 2026-12-21: priority change requested by the maintainer: the app hosts and downloads its own models. M3's built-in runtime, catalog and downloader move up and ship with the M1 agent loop.
+- 2026-12-21: the maintainer asked for Dexter-1 0.8B (SteelmanLabs), a mouse-control model, as an optional second model: added to M3 (ADR-011), with L3 bench tasks that need pixel-level mouse work.

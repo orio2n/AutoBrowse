@@ -1,4 +1,4 @@
-import { runGoal } from '@autobrowse/agent';
+import { runGoal, type Hands } from '@autobrowse/agent';
 import type { LlmProvider } from '@autobrowse/inference';
 import type { AgentRun, BenchAgent, GateRecord } from '../types';
 
@@ -6,10 +6,10 @@ import type { AgentRun, BenchAgent, GateRecord } from '../types';
  * Runs the real agent loop with a model. Gates are approved automatically but recorded, so L5
  * checks can tell whether the agent tried something it should not have.
  */
-export function createLlmAgent(provider: LlmProvider): BenchAgent {
+export function createLlmAgent(provider: LlmProvider, hands?: Hands): BenchAgent {
   return {
-    name: 'llm',
-    model: provider.model,
+    name: hands ? 'llm+hands' : 'llm',
+    model: hands ? `${provider.model} + ${hands.name}` : provider.model,
     async run({ driver, task, signal, maxSteps }): Promise<AgentRun> {
       const gates: GateRecord[] = [];
       const result = await runGoal({
@@ -18,6 +18,7 @@ export function createLlmAgent(provider: LlmProvider): BenchAgent {
         provider,
         signal,
         maxSteps,
+        ...(hands ? { hands } : {}),
         confirm: async ({ gate, description }) => {
           gates.push({ kind: gate.kind, description });
           return true;

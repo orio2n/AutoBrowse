@@ -74,6 +74,10 @@ try {
   await ui.getByRole('tab', { name: 'Models' }).click();
   await ui.getByText('Recommended for your PC').waitFor({ timeout: 30_000 });
   console.log('✓ models tab lists the catalog with a recommendation');
+  // The optional mouse model has its own section, whatever is installed.
+  await ui.getByText('Mouse model (optional)').waitFor({ timeout: 10_000 });
+  await ui.getByText('Dexter-1 0.8B').waitFor({ timeout: 10_000 });
+  console.log('✓ models tab shows the Dexter mouse model section');
   if (process.env.SMOKE_SCREENSHOTS) {
     await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'models.png') });
   }

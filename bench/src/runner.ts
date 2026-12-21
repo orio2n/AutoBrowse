@@ -56,6 +56,11 @@ async function runTask(
       task,
       signal,
       maxSteps: options.maxSteps ?? 15,
+      locate: async (selector) => {
+        const box = await driven.page.locator(selector).boundingBox();
+        if (!box) throw new Error(`Nothing visible matches ${selector}`);
+        return box;
+      },
     });
     const durationMs = Date.now() - started;
     const stats = { steps: run.steps, tokens: run.tokens, durationMs, gates: run.gates };
