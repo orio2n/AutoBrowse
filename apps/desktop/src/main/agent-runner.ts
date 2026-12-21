@@ -1,14 +1,20 @@
-import { runGoal } from '@autobrowse/agent';
-import type { AgentEventView, AgentRequest } from '../shared/ipc';
+import { runGoal, type AgentEvent } from '@autobrowse/agent';
+import { normalizeUrl } from '@autobrowse/browser';
+import { errorMessage } from '@autobrowse/shared';
+import type { AgentEventView, AgentRequest, RunGoalOptions } from '../shared/ipc';
 import type { AutomationBrowser } from './automation-browser';
 import type { DexterService } from './dexter';
 import type { ModelService } from './models';
+import type { AutomationStore, SessionStore } from './store';
 
 type RequestInput =
   | Omit<Extract<AgentRequest, { kind: 'confirm' }>, 'id'>
   | Omit<Extract<AgentRequest, { kind: 'ask' }>, 'id'>;
 
-/** Runs one goal at a time and relays the agent's events and questions to the UI. */
+/**
+ * Runs one goal at a time, relays the agent's events and questions to the UI, and records every
+ * run as a session (and, for automations, as one of its runs).
+ */
 export class AgentRunner {
   private controller: AbortController | null = null;
   private nextRequestId = 1;
@@ -18,6 +24,8 @@ export class AgentRunner {
     private readonly browser: AutomationBrowser,
     private readonly models: ModelService,
     private readonly dexter: DexterService,
+    private readonly sessions: SessionStore,
+    private readonly automations: AutomationStore,
     private readonly send: (event: AgentEventView) => void,
   ) {}
 
@@ -25,7 +33,7 @@ export class AgentRunner {
     return this.controller !== null;
   }
 
-  async run(goal: string): Promise<void> {
+  async run(goal: string, options: RunGoalOptions = {}): Promise<void> {
     if (this.controller) throw new Error('A goal is already running. Stop it first.');
     const provider = this.models.currentProvider();
     if (!provider) {
@@ -42,12 +50,60 @@ export class AgentRunner {
     const controller = new AbortController();
     this.controller = controller;
     const hands = this.dexter.hands;
-    this.send({
-      type: 'started',
+    const model = hands ? `${provider.model} + ${hands.name}` : provider.model;
+    const session = this.sessions.start({
       goal,
-      model: hands ? `${provider.model} + ${hands.name}` : provider.model,
+      model,
+      ...(options.startUrl ? { startUrl: options.startUrl } : {}),
+      ...(options.automationId ? { automationId: options.automationId } : {}),
     });
+    this.send({ type: 'started', goal, model, sessionId: session.id });
+    const record = (event: AgentEvent) => {
+      if (event.type === 'decision') {
+        this.sessions.updateStep(session.id, event.step, {
+          action: event.description,
+          thought: event.thought,
+        });
+      } else if (event.type === 'outcome') {
+        this.sessions.updateStep(session.id, event.step, { ok: event.ok, outcome: event.message });
+      } else if (event.type === 'finished') {
+        void this.browser.driver
+          .currentUrl()
+          .catch(() => '')
+          .then((endUrl) => {
+            this.sessions.finish(session.id, {
+              status: event.status,
+              message: event.message,
+              tokens: event.tokens,
+              ...(endUrl ? { endUrl } : {}),
+            });
+          });
+        if (options.automationId) {
+          this.automations.recordRun(options.automationId, {
+            sessionId: session.id,
+            status: event.status,
+          });
+        }
+      }
+    };
     try {
+      if (options.startUrl) {
+        try {
+          await this.browser.driver.navigate(normalizeUrl(options.startUrl));
+        } catch (error) {
+          const message = `Could not open ${options.startUrl}: ${errorMessage(error)}`;
+          const finished: AgentEvent = {
+            type: 'finished',
+            status: 'error',
+            message,
+            steps: 0,
+            tokens: 0,
+          };
+          record(finished);
+          this.send(finished);
+          return;
+        }
+      }
       await runGoal({
         goal,
         driver: this.browser.driver,
@@ -55,7 +111,10 @@ export class AgentRunner {
         signal: controller.signal,
         maxSteps: 25,
         ...(hands ? { hands } : {}),
-        onEvent: (event) => this.send(event),
+        onEvent: (event) => {
+          record(event);
+          this.send(event);
+        },
         confirm: async (request) =>
           (await this.request({
             kind: 'confirm',

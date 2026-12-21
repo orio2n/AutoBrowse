@@ -3,9 +3,11 @@ import {
   IPC,
   type AgentEventView,
   type AutoBrowseApi,
+  type AutomationView,
   type BrowserState,
   type DexterView,
   type ModelsState,
+  type SessionSummaryView,
 } from '../shared/ipc';
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
@@ -38,7 +40,19 @@ const api: AutoBrowseApi = {
   installDexter: () => ipcRenderer.invoke(IPC.dexterInstall),
   setDexterEnabled: (enabled) => ipcRenderer.invoke(IPC.dexterSetEnabled, enabled),
 
-  runGoal: (goal) => ipcRenderer.invoke(IPC.runGoal, goal),
+  sessions: () => ipcRenderer.invoke(IPC.sessionsList),
+  session: (id) => ipcRenderer.invoke(IPC.sessionsGet, id),
+  deleteSession: (id) => ipcRenderer.invoke(IPC.sessionsDelete, id),
+  clearSessions: () => ipcRenderer.invoke(IPC.sessionsClear),
+  onSessionsChanged: (listener) => subscribe<SessionSummaryView[]>(IPC.sessionsChanged, listener),
+
+  automations: () => ipcRenderer.invoke(IPC.automationsList),
+  saveAutomation: (input) => ipcRenderer.invoke(IPC.automationsSave, input),
+  deleteAutomation: (id) => ipcRenderer.invoke(IPC.automationsDelete, id),
+  runAutomation: (id) => ipcRenderer.invoke(IPC.automationsRun, id),
+  onAutomationsChanged: (listener) => subscribe<AutomationView[]>(IPC.automationsChanged, listener),
+
+  runGoal: (goal, options) => ipcRenderer.invoke(IPC.runGoal, goal, options),
   stopGoal: () => ipcRenderer.send(IPC.stopGoal),
   answerAgent: (id, value) => ipcRenderer.send(IPC.answerAgent, id, value),
   onAgentEvent: (listener) => subscribe<AgentEventView>(IPC.agentEvent, listener),

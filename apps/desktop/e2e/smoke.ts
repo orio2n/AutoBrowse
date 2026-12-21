@@ -69,21 +69,43 @@ try {
     );
   };
   const ui = await findUi();
-  await ui.waitForSelector('text=AutoBrowse');
-  // The Models tab shows the detected hardware and the catalog.
-  await ui.getByRole('tab', { name: 'Models' }).click();
+  await ui.waitForSelector('nav.nav');
+  const section = (name: string) =>
+    ui.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name });
+  // The Models section shows the detected hardware and the catalog.
+  await section('Models').click();
   await ui.getByText('Recommended for your PC').waitFor({ timeout: 30_000 });
-  console.log('✓ models tab lists the catalog with a recommendation');
+  console.log('✓ models section lists the catalog with a recommendation');
   // The optional mouse model has its own section, whatever is installed.
   await ui.getByText('Mouse model (optional)').waitFor({ timeout: 10_000 });
   await ui.getByText('Dexter-1 0.8B').waitFor({ timeout: 10_000 });
-  console.log('✓ models tab shows the Dexter mouse model section');
+  console.log('✓ models section shows the Dexter mouse model');
   if (process.env.SMOKE_SCREENSHOTS) {
     await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'models.png') });
   }
 
-  // Manual commands and the snapshot live in the Commands tab.
-  await ui.getByRole('tab', { name: 'Commands' }).click();
+  // Sessions start empty; automations can be created, renamed and deleted.
+  await section('Sessions').click();
+  await ui.getByText('No sessions yet').waitFor();
+  await section('Automations').click();
+  await ui.getByRole('button', { name: 'New automation' }).click();
+  await ui.getByPlaceholder('e.g. Lyon population').fill('Shop search');
+  await ui.getByPlaceholder(/What is the population/).fill('Search the shop for cats');
+  await ui.getByPlaceholder('e.g. fr.wikipedia.org').fill(`${base}/`);
+  await ui.getByRole('button', { name: 'Save' }).click();
+  await ui.getByText('Shop search').waitFor();
+  await ui.getByRole('button', { name: 'Edit' }).click();
+  await ui.getByPlaceholder('e.g. Lyon population').fill('Cat search');
+  await ui.getByRole('button', { name: 'Save' }).click();
+  await ui.getByText('Cat search').waitFor();
+  ui.once('dialog', (dialog) => void dialog.accept());
+  await ui.getByRole('button', { name: 'Delete' }).click();
+  await ui.getByText('No automations yet').waitFor();
+  console.log('✓ automations created, renamed and deleted; sessions start empty');
+
+  // Manual commands and the snapshot live in the Browser section's Console tab.
+  await section('Browser').click();
+  await ui.getByRole('tab', { name: 'Console' }).click();
   const snapshotText = () => ui.locator('.snapshot pre').innerText();
   const refOf = async (pattern: RegExp) => {
     const match = pattern.exec(await snapshotText());

@@ -10,6 +10,9 @@ import type {
 import { toGbnfJsonSchema } from './gbnf-schema';
 import type { ChatRequest, ChatResponse, LlmProvider, ModelInfo } from './types';
 
+/** A page snapshot, the history and the answer take up to about 5k tokens. */
+const MIN_CONTEXT = 6144;
+
 export interface LlamaCppOptions {
   /** Path to a .gguf file on disk. */
   modelPath: string;
@@ -85,15 +88,34 @@ export class LlamaCppProvider implements LlmProvider {
     // Imported lazily: the native binding is large and only needed once a model is used.
     const { getLlama, LlamaChatSession } = await import('node-llama-cpp');
     const llama = await getLlama({ gpu: this.options.gpu ?? 'auto' });
-    const model = await llama.loadModel({
-      modelPath: this.options.modelPath,
-      gpuLayers: 'auto',
-      ...(this.options.onLoadProgress ? { onLoadProgress: this.options.onLoadProgress } : {}),
-    });
-    const context = await model.createContext({
-      contextSize: { max: this.options.contextSize ?? 8192 },
-      sequences: 1,
-    });
+    const contextSize = this.options.contextSize ?? 8192;
+    // Leave room in VRAM for a full context. When another model shares the GPU (Dexter), "auto"
+    // alone keeps every layer and shrinks the context below what one page needs; so ask for room
+    // for the context, and if it still does not fit, keep fewer layers on the GPU, down to none.
+    let gpuLayers: number | { fitContext: { contextSize: number } } = {
+      fitContext: { contextSize },
+    };
+    let model: LlamaModel;
+    let context: LlamaContext;
+    for (;;) {
+      model = await llama.loadModel({
+        modelPath: this.options.modelPath,
+        gpuLayers,
+        ...(this.options.onLoadProgress ? { onLoadProgress: this.options.onLoadProgress } : {}),
+      });
+      try {
+        context = await model.createContext({
+          contextSize: { min: Math.min(MIN_CONTEXT, contextSize), max: contextSize },
+          sequences: 1,
+        });
+        break;
+      } catch (error) {
+        const layers = model.gpuLayers;
+        await model.dispose();
+        if (layers === 0 || !/VRAM/i.test(String(error))) throw error;
+        gpuLayers = Math.floor(layers / 2);
+      }
+    }
     const session = new LlamaChatSession({
       contextSequence: context.getSequence(),
       autoDisposeSequence: true,

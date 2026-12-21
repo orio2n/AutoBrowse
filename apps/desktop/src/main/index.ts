@@ -7,7 +7,15 @@ import { AutomationBrowser } from './automation-browser';
 import { DexterService } from './dexter';
 import { registerIpc } from './ipc';
 import { ModelService } from './models';
-import { dexterSettingsPath, modelsDir, runtimesDir, settingsPath } from './paths';
+import {
+  automationsPath,
+  dexterSettingsPath,
+  modelsDir,
+  runtimesDir,
+  sessionsPath,
+  settingsPath,
+} from './paths';
+import { AutomationStore, SessionStore } from './store';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -15,7 +23,12 @@ const here = dirname(fileURLToPath(import.meta.url));
 app.setName('AutoBrowse');
 
 const models = new ModelService(modelsDir(), settingsPath());
-const dexter = new DexterService(modelsDir(), runtimesDir(), dexterSettingsPath());
+const dexter = new DexterService(modelsDir(), runtimesDir(), dexterSettingsPath(), {
+  release: (reason) => models.unload(reason),
+  restore: () => models.reload(),
+});
+const sessions = new SessionStore(sessionsPath());
+const automations = new AutomationStore(automationsPath());
 
 function createWindow(): void {
   const window = new BaseWindow({
@@ -48,10 +61,10 @@ function createWindow(): void {
   layout();
   window.on('resize', layout);
 
-  const agent = new AgentRunner(browser, models, dexter, (event) => {
+  const agent = new AgentRunner(browser, models, dexter, sessions, automations, (event) => {
     if (!ui.webContents.isDestroyed()) ui.webContents.send(IPC.agentEvent, event);
   });
-  registerIpc(ui.webContents, browser, models, dexter, agent);
+  registerIpc(ui.webContents, { browser, models, dexter, sessions, automations, agent });
 
   // Links in our own UI open in the user's default browser, never inside the app.
   ui.webContents.setWindowOpenHandler(({ url }) => {

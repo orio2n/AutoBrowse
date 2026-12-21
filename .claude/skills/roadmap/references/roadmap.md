@@ -69,7 +69,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - [ ] Variables: steps output named values (`{{steps.find_total.total}}`) and use inputs (`{{inputs.email}}`)
 - [ ] `ask_user`: the agent asks a question mid-run and continues with the answer
 - [ ] Login handoff: when a sign-in is needed, the agent pauses and the user signs in in the embedded browser; the session persists in the isolated profile
-- [ ] Run history in SQLite: steps, actions, results and screenshots of every run (ADR-008)
+- [ ] Run history in SQLite: steps, actions, results and screenshots of every run (ADR-008). 🟡 The Sessions section keeps every run with its steps, result, model and tokens (search, run again, delete), stored in `sessions.json` for now; SQLite and screenshots still to do
 - [ ] Bench L3 (multi-page, multi-step) and L4 (robustness: cookie banners, pop-ups, slow loads, layout variants)
 
 **Done when:** L3 ≥ 50 % and L4 ≥ 50 %; a user can fix a failing step by rewording it and rerun from that step.
@@ -104,7 +104,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 **Goal:** an automation that worked once keeps working, cheaply.
 
 - [ ] Recipe format v1 in YAML (draft in `architecture.md`): goal, inputs, steps, action cache, allowed domains, schedule (ADR-006)
-- [ ] Save a successful run as a recipe; import and export `.autobrowse.yaml` files
+- [ ] Save a successful run as a recipe; import and export `.autobrowse.yaml` files. 🟡 The Automations section saves a goal (from a session or written by hand) with an optional start page, and runs, edits, renames and deletes it; runs still go through the model, and YAML import and export are still to do
 - [ ] Deterministic replay: cached actions (role and accessible name, then text, then CSS fallback) replayed with no model call
 - [ ] Self-healing: on a cache miss, fall back to the model for that step only, show the change, update the cache after user approval
 - [ ] Parameters: run a recipe with different inputs, including one run per row of a CSV file
@@ -166,3 +166,4 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - 2026-12-21: first natural-language runs on real Wikipedia with a model the user supplied (Qwen2.5-VL 7B): 3/3 goals done; bench 6/7.
 - 2026-12-21: priority change requested by the maintainer: the app hosts and downloads its own models. M3's built-in runtime, catalog and downloader move up and ship with the M1 agent loop.
 - 2026-12-21: the maintainer asked for Dexter-1 0.8B (SteelmanLabs), a mouse-control model, as an optional second model: added to M3 (ADR-011), with L3 bench tasks that need pixel-level mouse work.
+- 2026-12-21: the maintainer asked for an app organised like a taskbar, with sections for the browser, the model market, sessions and automations: the Sessions part of M2's run history and the Automations part of M4's recipes landed early, on interim JSON storage (ADR-008).

@@ -71,7 +71,11 @@ async function shot(ui: Page, web: Page, name: string): Promise<void> {
   console.log(`saved docs/assets/${name}`);
 }
 
+const section = (ui: Page, name: string) =>
+  ui.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name });
+
 async function runGoal(ui: Page, goal: string): Promise<void> {
+  await section(ui, 'Browser').click();
   await ui.getByRole('tab', { name: 'Agent' }).click();
   await ui.locator('#goal').fill(goal);
   await ui.getByRole('button', { name: 'Run' }).click();
@@ -81,7 +85,6 @@ try {
   const ui = await find((p) => p.url().endsWith('/renderer/index.html'));
   const web = await find((p) => !p.url().endsWith('/renderer/index.html'));
   await ui.setViewportSize({ width: 1440, height: 900 }).catch(() => undefined);
-  await ui.getByRole('tab', { name: 'Agent' }).click();
   await ui.locator('.model-chip.ready').waitFor({ timeout: 180_000 });
 
   // 1. A goal on a real site, start to finish.
@@ -111,9 +114,21 @@ try {
   await ui.locator('#address').fill('https://en.wikipedia.org/wiki/Lyon');
   await ui.locator('#address').press('Enter');
   await web.waitForLoadState('load').catch(() => undefined);
-  await ui.getByRole('tab', { name: 'Models' }).click();
+  await section(ui, 'Models').click();
   await ui.getByText('Mouse model (optional)').waitFor();
-  await shot(ui, web, 'screenshot-models.png');
+  await ui.screenshot({ path: join(outDir, 'screenshot-models.png') });
+  console.log('saved docs/assets/screenshot-models.png');
+
+  // 4. Sessions and automations.
+  await section(ui, 'Sessions').click();
+  await ui.locator('.list-item').first().click();
+  await ui.getByRole('button', { name: 'Save as automation' }).click();
+  await ui.getByText('Saved as').waitFor();
+  await ui.screenshot({ path: join(outDir, 'screenshot-sessions.png') });
+  console.log('saved docs/assets/screenshot-sessions.png');
+  await section(ui, 'Automations').click();
+  await ui.screenshot({ path: join(outDir, 'screenshot-automations.png') });
+  console.log('saved docs/assets/screenshot-automations.png');
 } finally {
   await browser.close().catch(() => undefined);
   child.kill();

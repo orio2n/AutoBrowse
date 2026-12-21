@@ -43,6 +43,14 @@ export class DexterService {
     private readonly modelsDir: string,
     private readonly runtimesDir: string,
     private readonly settingsFile: string,
+    /**
+     * Dexter and the chat model share the GPU. The chat model steps aside while Dexter loads, then
+     * comes back sized to what is left (and again at full size when Dexter stops).
+     */
+    private readonly gpu: { release(reason: string): Promise<void>; restore(): Promise<void> } = {
+      release: async () => undefined,
+      restore: async () => undefined,
+    },
   ) {
     this.settings = this.readSettings();
   }
@@ -120,6 +128,7 @@ export class DexterService {
     }
     this.setStatus('starting', 'Loading Dexter on the GPU…');
     this.log = [];
+    await this.gpu.release('Waiting for Dexter to load…');
     try {
       this.server ??= new DexterServerProcess({
         serverDir: this.serverDir,
@@ -135,14 +144,19 @@ export class DexterService {
     } catch (error) {
       await this.server?.stop();
       this.setStatus('error', errorMessage(error));
+    } finally {
+      await this.gpu.restore();
     }
   }
 
   private async stop(): Promise<void> {
+    const wasRunning = this.server?.running ?? false;
     this.currentHands?.close();
     this.currentHands = null;
     await this.server?.stop();
     if (this.status !== 'error' || !this.settings.enabled) this.setStatus('off');
+    // Give the chat model the whole GPU again.
+    if (wasRunning) await this.gpu.restore();
   }
 
   private async findModel(): Promise<void> {

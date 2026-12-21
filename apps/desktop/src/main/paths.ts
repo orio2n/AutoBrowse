@@ -32,3 +32,11 @@ export function runtimesDir(): string {
 export function dexterSettingsPath(): string {
   return join(dataDir(), 'dexter.json');
 }
+
+export function sessionsPath(): string {
+  return join(dataDir(), 'sessions.json');
+}
+
+export function automationsPath(): string {
+  return join(dataDir(), 'automations.json');
+}

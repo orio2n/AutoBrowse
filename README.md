@@ -44,7 +44,8 @@ Think of [Atomic Chat](https://atomic.chat/) or LM Studio, but instead of chatti
 | **Models** | Built-in llama.cpp runtime (CUDA, Metal, Vulkan, CPU); hardware detection; "Recommended for your PC"; catalog and Hugging Face search; resumable, checksum-verified downloads | Vision models reading screenshots (M3) |
 | **Mouse model** | Optional [Dexter-1](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) for drags, sliders and canvases the page does not describe | Bench results with the real model |
 | **Safety** | Confirmation before submits, downloads and irreversible-looking clicks; page text never treated as instructions; site allowlist | Secrets vault, audit log, per-site permissions (M5) |
-| **Automation** | | Recipes that replay without the model, CSV inputs, schedules (M4) |
+| **Sessions** | Every goal you ran, with its steps, result, model and tokens: search, review, run again, delete | Screenshots of each step, SQLite storage (M2) |
+| **Automations** | Save a goal that worked (or write one) with an optional start page; run, edit, rename and delete it | Replay without the model, self-healing, CSV inputs, schedules (M4) |
 
 ## Quick start
 
@@ -59,11 +60,14 @@ npm run dev
 
 Then:
 
-1. The **Agent** tab shows a three-step guide. Click **Download** on the recommended model (Qwen3 4B, 2.5 GB, on most PCs), or pick another in the **Models** tab.
+1. The **Browser** section opens with a three-step guide. Click **Download** on the recommended model (Qwen3 4B, 2.5 GB, on most PCs), or pick another in the **Models** section.
 2. Type a goal, or click one of the examples: *"What is the population of Lyon according to Wikipedia?"*
 3. Watch the steps. Press **Esc** or **Stop** at any time; risky actions wait for **Allow once**.
+4. Find every run in **Sessions**, and keep the ones that worked as **Automations** to run again in one click.
 
-Already running Ollama, LM Studio, Atomic Chat or llama-server? Click **Detect** at the bottom of the **Models** tab to use their models instead.
+The bar on the left switches sections (also <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>4</kbd>): **Browser**, **Models**, **Sessions** and **Automations**.
+
+Already running Ollama, LM Studio, Atomic Chat or llama-server? Click **Detect** at the bottom of the **Models** section to use their models instead.
 
 <table>
   <tr>
@@ -119,7 +123,7 @@ Any other GGUF on Hugging Face can be found from the app (marked "not validated"
 | [LM Studio](https://lmstudio.ai/) | `http://localhost:1234/v1` |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` | `http://localhost:8080/v1` |
 
-**Optional mouse model: Dexter-1.** Some pages cannot be driven through numbered elements: sliders built from plain `div`s, drag and drop, maps, canvases. For those, the agent can hand one precise mouse task to [Dexter-1 0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) by Steelman Labs, a small vision-language-action model that watches the page and moves a pointer, through a `gesture` action such as *"Drag the parcel into the drop zone"*. Dexter acts only inside the embedded browser, with a visible pointer, and every press it makes goes through the same safety gates as a click. It needs its own Python server ([Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter)), which AutoBrowse installs on request from the **Models** tab (about 4 GB with PyTorch), and an NVIDIA GPU. Put a download of the model in `models/Dexter-1-0.8B` inside the data folder, then turn it on in **Models → Mouse model**.
+**Optional mouse model: Dexter-1.** Some pages cannot be driven through numbered elements: sliders built from plain `div`s, drag and drop, maps, canvases. For those, the agent can hand one precise mouse task to [Dexter-1 0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) by Steelman Labs, a small vision-language-action model that watches the page and moves a pointer, through a `gesture` action such as *"Drag the parcel into the drop zone"*. Dexter acts only inside the embedded browser, with a visible pointer, and every press it makes goes through the same safety gates as a click. It needs its own Python server ([Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter)), which AutoBrowse installs on request from the **Models** section (about 4 GB with PyTorch), and an NVIDIA GPU. Put a download of the model in `models/Dexter-1-0.8B` inside the data folder, then turn it on in **Models → Mouse model**.
 
 ## Safety
 

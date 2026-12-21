@@ -209,6 +209,7 @@ Format: **ID — Title** · Status · Date, then Context, Decision, Alternatives
 ### ADR-008 — Storage: SQLite for runs, files for recipes and models · Proposed · 2026-12-20
 
 - **Decision:** better-sqlite3 for run history, logs and settings; recipes as YAML files (easy to share, diff and version); models in the app data directory with a manifest.
+- **Interim (2026-12-21):** sessions and automations shipped before this decision was taken, as two JSON files in the data folder (`sessions.json`, capped at 300 runs, and `automations.json`), written atomically. They move to SQLite and YAML when this ADR is accepted; the `SessionStore` and `AutomationStore` interfaces stay.
 
 ### ADR-009 — Licence: Apache-2.0 · Accepted · 2026-12-21
 

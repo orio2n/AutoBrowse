@@ -14,12 +14,14 @@ import {
   type ActResult,
   type ModelSourceView,
   type Rect,
+  type RunGoalOptions,
   type SnapshotView,
 } from '../shared/ipc';
 import type { AgentRunner } from './agent-runner';
 import type { AutomationBrowser } from './automation-browser';
 import type { DexterService } from './dexter';
 import type { ModelService } from './models';
+import { nameFromGoal, type AutomationStore, type SessionStore } from './store';
 
 const HANDLED_CHANNELS = [
   IPC.navigate,
@@ -36,6 +38,14 @@ const HANDLED_CHANNELS = [
   IPC.dexterState,
   IPC.dexterInstall,
   IPC.dexterSetEnabled,
+  IPC.sessionsList,
+  IPC.sessionsGet,
+  IPC.sessionsDelete,
+  IPC.sessionsClear,
+  IPC.automationsList,
+  IPC.automationsSave,
+  IPC.automationsDelete,
+  IPC.automationsRun,
   IPC.runGoal,
 ];
 const LISTENED_CHANNELS = [
@@ -73,14 +83,36 @@ function isSource(value: unknown): value is ModelSourceView {
   );
 }
 
+/** A start page for an automation: http(s) only, so a saved automation cannot open file:// pages. */
+function readStartUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  const url = normalizeUrl(value.trim());
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'http:' || protocol === 'https:' ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function readText(value: unknown, max: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  return text && text.length <= max ? text : undefined;
+}
+
+export interface Services {
+  browser: AutomationBrowser;
+  models: ModelService;
+  dexter: DexterService;
+  sessions: SessionStore;
+  automations: AutomationStore;
+  agent: AgentRunner;
+}
+
 /** Wire the UI to the automation browser, the models and the agent. Call once per window. */
-export function registerIpc(
-  ui: WebContents,
-  browser: AutomationBrowser,
-  models: ModelService,
-  dexter: DexterService,
-  agent: AgentRunner,
-): void {
+export function registerIpc(ui: WebContents, services: Services): void {
+  const { browser, models, dexter, sessions, automations, agent } = services;
   for (const channel of HANDLED_CHANNELS) ipcMain.removeHandler(channel);
   for (const channel of LISTENED_CHANNELS) ipcMain.removeAllListeners(channel);
 
@@ -223,9 +255,63 @@ export function registerIpc(
 
   // ── agent ────────────────────────────────────────────────────────────────
 
-  ipcMain.handle(IPC.runGoal, async (event, goal: unknown) => {
-    if (!fromUi(event) || typeof goal !== 'string' || !goal.trim()) return;
-    await agent.run(goal.trim());
+  ipcMain.handle(IPC.runGoal, async (event, goal: unknown, options?: RunGoalOptions) => {
+    const text = readText(goal, 4000);
+    if (!fromUi(event) || !text) return;
+    const startUrl = readStartUrl(options?.startUrl);
+    await agent.run(text, startUrl ? { startUrl } : {});
+  });
+
+  // ── sessions and automations ────────────────────────────────────────────
+
+  ipcMain.handle(IPC.sessionsList, (event) => (fromUi(event) ? sessions.list() : []));
+  ipcMain.handle(IPC.sessionsGet, (event, id: unknown) =>
+    fromUi(event) && typeof id === 'string' ? (sessions.get(id) ?? null) : null,
+  );
+  ipcMain.handle(IPC.sessionsDelete, (event, id: unknown) => {
+    if (fromUi(event) && typeof id === 'string') sessions.delete(id);
+  });
+  ipcMain.handle(IPC.sessionsClear, (event) => {
+    if (fromUi(event)) sessions.clear();
+  });
+  ipcMain.handle(IPC.automationsList, (event) => (fromUi(event) ? automations.list() : []));
+  ipcMain.handle(IPC.automationsSave, (event, raw: unknown) => {
+    if (!fromUi(event) || !raw || typeof raw !== 'object') throw new Error('Refused');
+    const input = raw as Record<string, unknown>;
+    const fromSession =
+      typeof input.fromSessionId === 'string' ? sessions.get(input.fromSessionId) : undefined;
+    const goal = readText(input.goal, 4000) ?? fromSession?.goal;
+    if (!goal) throw new Error('An automation needs a goal');
+    const name = readText(input.name, 120) ?? nameFromGoal(goal);
+    const startUrl = readStartUrl(input.startUrl) ?? fromSession?.startUrl;
+    return automations.save({
+      ...(typeof input.id === 'string' ? { id: input.id } : {}),
+      name,
+      goal,
+      ...(startUrl ? { startUrl } : {}),
+      ...(fromSession ? { fromSessionId: fromSession.id } : {}),
+    });
+  });
+  ipcMain.handle(IPC.automationsDelete, (event, id: unknown) => {
+    if (fromUi(event) && typeof id === 'string') automations.delete(id);
+  });
+  ipcMain.handle(IPC.automationsRun, async (event, id: unknown) => {
+    const automation = fromUi(event) && typeof id === 'string' ? automations.get(id) : undefined;
+    if (!automation) return;
+    await agent.run(automation.goal, {
+      automationId: automation.id,
+      ...(automation.startUrl ? { startUrl: automation.startUrl } : {}),
+    });
+  });
+  const unsubscribeSessions = sessions.onChange((list) => {
+    if (!ui.isDestroyed()) ui.send(IPC.sessionsChanged, list);
+  });
+  const unsubscribeAutomations = automations.onChange((list) => {
+    if (!ui.isDestroyed()) ui.send(IPC.automationsChanged, list);
+  });
+  ui.once('destroyed', () => {
+    unsubscribeSessions();
+    unsubscribeAutomations();
   });
   ipcMain.on(IPC.stopGoal, (event) => {
     if (fromUi(event)) agent.stop();

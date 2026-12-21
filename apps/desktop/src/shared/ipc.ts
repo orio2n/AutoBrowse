@@ -1,4 +1,4 @@
-import type { Action, AgentEvent, Gate } from '@autobrowse/agent';
+import type { Action, AgentEvent, Gate, RunStatus } from '@autobrowse/agent';
 
 /** IPC contract between the main process and the UI renderer. */
 
@@ -23,6 +23,16 @@ export const IPC = {
   dexterChanged: 'dexter:changed',
   dexterInstall: 'dexter:install',
   dexterSetEnabled: 'dexter:set-enabled',
+  sessionsList: 'sessions:list',
+  sessionsGet: 'sessions:get',
+  sessionsDelete: 'sessions:delete',
+  sessionsClear: 'sessions:clear',
+  sessionsChanged: 'sessions:changed',
+  automationsList: 'automations:list',
+  automationsSave: 'automations:save',
+  automationsDelete: 'automations:delete',
+  automationsRun: 'automations:run',
+  automationsChanged: 'automations:changed',
   runGoal: 'agent:run',
   stopGoal: 'agent:stop',
   answerAgent: 'agent:answer',
@@ -156,6 +166,59 @@ export interface DexterView {
   log: string[];
 }
 
+// ── sessions and automations ───────────────────────────────────────────────
+
+/** One step of a past run, as the run log showed it. */
+export interface SessionStepView {
+  step: number;
+  action?: string;
+  thought?: string;
+  ok?: boolean;
+  outcome?: string;
+}
+
+/** A goal the agent ran: when, with which model, how it ended, and every step. */
+export interface SessionView {
+  id: string;
+  goal: string;
+  model: string;
+  /** Page the run started on, when an automation set one. */
+  startUrl?: string;
+  /** Page the run ended on. */
+  endUrl?: string;
+  automationId?: string;
+  startedAt: string;
+  endedAt?: string;
+  status: RunStatus | 'running';
+  message?: string;
+  steps: SessionStepView[];
+  tokens: number;
+}
+
+export type SessionSummaryView = Omit<SessionView, 'steps'> & { stepCount: number };
+
+/** What the user edits: a saved goal, optionally starting from a given page. */
+export interface AutomationInput {
+  name: string;
+  goal: string;
+  startUrl?: string;
+}
+
+export interface AutomationView extends AutomationInput {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  /** The session it was saved from. */
+  fromSessionId?: string;
+  runs: number;
+  lastRun?: { sessionId: string; status: string; at: string };
+}
+
+export interface RunGoalOptions {
+  startUrl?: string;
+  automationId?: string;
+}
+
 // ── agent ──────────────────────────────────────────────────────────────────
 
 export type AgentRequest =
@@ -164,7 +227,7 @@ export type AgentRequest =
 
 export type AgentEventView =
   | AgentEvent
-  | { type: 'started'; goal: string; model: string }
+  | { type: 'started'; goal: string; model: string; sessionId: string }
   | { type: 'request'; request: AgentRequest }
   | { type: 'request-closed'; id: number };
 
@@ -196,7 +259,22 @@ export interface AutoBrowseApi {
   /** Start (true) or stop (false) Dexter for the agent. */
   setDexterEnabled(enabled: boolean): Promise<void>;
 
-  runGoal(goal: string): Promise<void>;
+  sessions(): Promise<SessionSummaryView[]>;
+  session(id: string): Promise<SessionView | null>;
+  deleteSession(id: string): Promise<void>;
+  clearSessions(): Promise<void>;
+  onSessionsChanged(listener: (sessions: SessionSummaryView[]) => void): () => void;
+
+  automations(): Promise<AutomationView[]>;
+  /** Create (no id) or update an automation; `fromSessionId` saves a past run's goal. */
+  saveAutomation(
+    input: AutomationInput & { id?: string; fromSessionId?: string },
+  ): Promise<AutomationView>;
+  deleteAutomation(id: string): Promise<void>;
+  runAutomation(id: string): Promise<void>;
+  onAutomationsChanged(listener: (automations: AutomationView[]) => void): () => void;
+
+  runGoal(goal: string, options?: RunGoalOptions): Promise<void>;
   stopGoal(): void;
   answerAgent(id: number, value: boolean | string | null): void;
   onAgentEvent(listener: (event: AgentEventView) => void): () => void;

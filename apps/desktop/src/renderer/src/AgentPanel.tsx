@@ -28,7 +28,7 @@ const EXAMPLES = [
 ];
 
 type Entry =
-  | { key: string; kind: 'start'; goal: string; model: string; at: number }
+  | { key: string; kind: 'start'; goal: string; model: string; at: number; sessionId: string }
   | {
       key: string;
       kind: 'step';
@@ -48,6 +48,8 @@ type Entry =
       steps: number;
       seconds: number;
       tokens: number;
+      sessionId?: string;
+      goal?: string;
     };
 
 function reduce(entries: Entry[], event: AgentEventView): Entry[] {
@@ -67,6 +69,7 @@ function reduce(entries: Entry[], event: AgentEventView): Entry[] {
           goal: event.goal,
           model: event.model,
           at: Date.now(),
+          sessionId: event.sessionId,
         },
       ];
     case 'thinking':
@@ -106,6 +109,7 @@ function reduce(entries: Entry[], event: AgentEventView): Entry[] {
           steps: event.steps,
           seconds,
           tokens: event.tokens,
+          ...(start?.kind === 'start' ? { sessionId: start.sessionId, goal: start.goal } : {}),
         },
       ];
     }
@@ -119,9 +123,11 @@ function runKey(entries: Entry[]): string {
 export function AgentPanel({
   models,
   onOpenModels,
+  onOpenAutomations,
 }: {
   models: ModelsState | null;
   onOpenModels: () => void;
+  onOpenAutomations: () => void;
 }) {
   const [goal, setGoal] = useState('');
   const [running, setRunning] = useState(false);
@@ -268,7 +274,7 @@ export function AgentPanel({
             </p>
           )}
           {entries.map((entry) => (
-            <EntryView key={entry.key} entry={entry} />
+            <EntryView key={entry.key} entry={entry} onOpenAutomations={onOpenAutomations} />
           ))}
           <div ref={end} />
         </div>
@@ -277,8 +283,9 @@ export function AgentPanel({
   );
 }
 
-function EntryView({ entry }: { entry: Entry }) {
+function EntryView({ entry, onOpenAutomations }: { entry: Entry; onOpenAutomations: () => void }) {
   const [answer, setAnswer] = useState('');
+  const [saved, setSaved] = useState<string | null>(null);
   switch (entry.kind) {
     case 'start':
       return (
@@ -363,6 +370,34 @@ function EntryView({ entry }: { entry: Entry }) {
               {entry.tokens.toLocaleString()} tokens, all on this PC
             </span>
           )}
+          {entry.status === 'done' && entry.sessionId && entry.goal && (
+            <div className="row">
+              {saved ? (
+                <span className="hint">
+                  Saved as “{saved}”.{' '}
+                  <button type="button" className="link" onClick={onOpenAutomations}>
+                    Open Automations
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="small save-automation"
+                  onClick={() =>
+                    void api
+                      .saveAutomation({
+                        name: '',
+                        goal: entry.goal!,
+                        fromSessionId: entry.sessionId!,
+                      })
+                      .then((a) => setSaved(a.name))
+                  }
+                >
+                  Save as automation
+                </button>
+              )}
+            </div>
+          )}
         </div>
       );
   }
@@ -410,9 +445,11 @@ function GettingStarted({
               </button>
             </div>
           )}
-          <button type="button" className="link" onClick={onOpenModels}>
-            Other models
-          </button>
+          <div>
+            <button type="button" className="link" onClick={onOpenModels}>
+              Other models
+            </button>
+          </div>
         </li>
         <li>Describe a goal in plain words, in any language.</li>
         <li>Watch each step in the browser. Risky actions wait for your OK.</li>

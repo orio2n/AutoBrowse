@@ -241,6 +241,25 @@ export class ModelService {
     this.emit();
   }
 
+  /**
+   * Free the GPU while another model (Dexter) loads. `reload` brings the built-in model back,
+   * sized to the memory that is left.
+   */
+  async unload(reason: string): Promise<void> {
+    const choice = this.settings.activeModel;
+    if (!choice || choice.kind !== 'built-in') return;
+    await this.dropProvider();
+    if (this.active) this.active = { ...this.active, status: 'loading', detail: reason };
+    this.emit();
+  }
+
+  async reload(): Promise<void> {
+    const choice = this.settings.activeModel;
+    if (!choice || choice.kind !== 'built-in') return;
+    await this.dropProvider();
+    await this.use(choice);
+  }
+
   /** The provider the agent should use, once ready. */
   currentProvider(): LlmProvider | null {
     return this.active?.status === 'ready' ? this.provider : null;
