@@ -1,0 +1,16 @@
+{
+  "name": "@autobrowse/marketplace",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Model catalog, hardware fit, Hugging Face search, resumable verified downloads, installed models.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@autobrowse/shared": "*"
+  }
+}
