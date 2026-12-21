@@ -2,6 +2,7 @@
   "name": "@autobrowse/desktop",
   "version": "0.0.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "AutoBrowse desktop app: Electron shell with an embedded, agent-driven browser.",
   "type": "module",
   "main": "./out/main/index.js",
@@ -10,7 +11,8 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.json",
-    "e2e": "tsx e2e/smoke.ts"
+    "e2e": "tsx e2e/smoke.ts",
+    "screenshots": "tsx e2e/screenshots.ts"
   },
   "dependencies": {
     "@autobrowse/agent": "*",

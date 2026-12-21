@@ -2,6 +2,7 @@
   "name": "@autobrowse/browser",
   "version": "0.0.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "BrowserDriver interface, page snapshots and Chrome DevTools Protocol drivers.",
   "type": "module",
   "exports": {

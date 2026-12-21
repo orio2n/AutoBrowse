@@ -2,6 +2,7 @@
   "name": "@autobrowse/agent",
   "version": "0.0.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "Action schema, safety gates, planner and step executor. Depends on interfaces, never on Electron.",
   "type": "module",
   "exports": {

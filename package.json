@@ -2,6 +2,13 @@
   "name": "autobrowse",
   "version": "0.0.0",
   "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/orio2n/AutoBrowse.git"
+  },
+  "homepage": "https://github.com/orio2n/AutoBrowse#readme",
+  "bugs": "https://github.com/orio2n/AutoBrowse/issues",
   "description": "Local AI that drives your browser, step by step.",
   "type": "module",
   "workspaces": [

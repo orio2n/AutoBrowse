@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="AutoBrowse">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ef7a3d"/>
+      <stop offset="1" stop-color="#c4501d"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <!-- browser window -->
+  <rect x="20" y="26" width="88" height="70" rx="10" fill="#fff" opacity="0.18"/>
+  <rect x="20" y="26" width="88" height="16" rx="8" fill="#fff" opacity="0.35"/>
+  <circle cx="30" cy="34" r="3" fill="#fff"/>
+  <circle cx="40" cy="34" r="3" fill="#fff"/>
+  <!-- step chevrons -->
+  <path d="M38 56 L52 67 L38 78" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M58 56 L72 67 L58 78" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity="0.75"/>
+  <!-- pointer -->
+  <path d="M80 70 L80 104 L88 96 L94 110 L100 107 L94 94 L105 94 Z" fill="#fff" stroke="#1f1e1c" stroke-width="3" stroke-linejoin="round"/>
+</svg>

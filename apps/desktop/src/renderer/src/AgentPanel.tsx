@@ -1,7 +1,8 @@
 import type { Gate } from '@autobrowse/agent';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { AgentEventView, AgentRequest, ModelsState } from '../../shared/ipc';
+import type { AgentEventView, AgentRequest, DexterView, ModelsState } from '../../shared/ipc';
 import { api } from './api';
+import { formatBytes } from './format';
 
 const GATE_TITLES: Record<Gate['kind'], string> = {
   submit: 'This may submit a form',
@@ -18,8 +19,16 @@ const STATUS_TEXT = {
   error: 'Error',
 } as const;
 
+/** Goals that work on a fresh install with the recommended model: shown until the first run. */
+const EXAMPLES = [
+  "Open Wikipedia's article about Lyon and click the first picture",
+  'What is the population of Lyon according to Wikipedia?',
+  'Search Wikipedia for the Eiffel Tower',
+  "Va sur Wikipédia et trouve l'altitude du mont Blanc",
+];
+
 type Entry =
-  | { key: string; kind: 'start'; goal: string; model: string }
+  | { key: string; kind: 'start'; goal: string; model: string; at: number }
   | {
       key: string;
       kind: 'step';
@@ -31,7 +40,15 @@ type Entry =
       thinking: boolean;
     }
   | { key: string; kind: 'request'; request: AgentRequest; open: boolean }
-  | { key: string; kind: 'end'; status: keyof typeof STATUS_TEXT; message: string; steps: number };
+  | {
+      key: string;
+      kind: 'end';
+      status: keyof typeof STATUS_TEXT;
+      message: string;
+      steps: number;
+      seconds: number;
+      tokens: number;
+    };
 
 function reduce(entries: Entry[], event: AgentEventView): Entry[] {
   const updateStep = (step: number, patch: Partial<Extract<Entry, { kind: 'step' }>>) =>
@@ -44,7 +61,13 @@ function reduce(entries: Entry[], event: AgentEventView): Entry[] {
     case 'started':
       return [
         ...entries,
-        { key: `run${entries.length}`, kind: 'start', goal: event.goal, model: event.model },
+        {
+          key: `run${entries.length}`,
+          kind: 'start',
+          goal: event.goal,
+          model: event.model,
+          at: Date.now(),
+        },
       ];
     case 'thinking':
       return [
@@ -70,7 +93,9 @@ function reduce(entries: Entry[], event: AgentEventView): Entry[] {
       return entries.map((e) =>
         e.kind === 'request' && e.request.id === event.id ? { ...e, open: false } : e,
       );
-    case 'finished':
+    case 'finished': {
+      const start = [...entries].reverse().find((e) => e.kind === 'start');
+      const seconds = start?.kind === 'start' ? (Date.now() - start.at) / 1000 : 0;
       return [
         ...entries.map((e) => (e.kind === 'step' ? { ...e, thinking: false } : e)),
         {
@@ -79,8 +104,11 @@ function reduce(entries: Entry[], event: AgentEventView): Entry[] {
           status: event.status,
           message: event.message,
           steps: event.steps,
+          seconds,
+          tokens: event.tokens,
         },
       ];
+    }
   }
 }
 
@@ -98,7 +126,25 @@ export function AgentPanel({
   const [goal, setGoal] = useState('');
   const [running, setRunning] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [dexter, setDexter] = useState<DexterView | null>(null);
   const end = useRef<HTMLDivElement>(null);
+  const goalBox = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const unsubscribe = api.onDexterChanged(setDexter);
+    void api.dexterState().then((s) => setDexter((current) => current ?? s));
+    return unsubscribe;
+  }, []);
+
+  // Escape stops a run from anywhere in the panel, like the Stop button.
+  useEffect(() => {
+    if (!running) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') api.stopGoal();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [running]);
 
   useEffect(
     () =>
@@ -116,6 +162,7 @@ export function AgentPanel({
 
   const active = models?.active;
   const ready = active?.status === 'ready';
+  const hands = dexter?.status === 'ready';
 
   const run = async (event: FormEvent) => {
     event.preventDefault();
@@ -136,6 +183,7 @@ export function AgentPanel({
             <span className="dot" />
             <span className="grow">
               {active.label}
+              {hands && <span className="hands-badge">+ Dexter</span>}
               {active.detail && <span className="hint"> · {active.detail}</span>}
             </span>
             {active.status === 'loading' && <span className="hint">Loading…</span>}
@@ -148,13 +196,17 @@ export function AgentPanel({
         </button>
       </div>
 
+      {!active && models && <GettingStarted models={models} onOpenModels={onOpenModels} />}
+
       <form className="card" onSubmit={run}>
         <label htmlFor="goal" className="label">
           Goal
         </label>
         <textarea
           id="goal"
+          ref={goalBox}
           rows={3}
+          spellCheck={false}
           value={goal}
           onChange={(e) => setGoal(e.target.value)}
           onKeyDown={(e) => {
@@ -173,13 +225,42 @@ export function AgentPanel({
             </button>
           )}
           <span className="hint">
-            {ready ? 'Ctrl+Enter to run. Risky actions ask you first.' : 'Choose a model to start.'}
+            {running
+              ? 'Esc to stop.'
+              : ready
+                ? 'Ctrl+Enter to run. Risky actions ask you first.'
+                : 'Choose a model to start.'}
           </span>
         </div>
+        {entries.length === 0 && (
+          <div className="examples" aria-label="Example goals">
+            <span className="hint">Try:</span>
+            {EXAMPLES.map((example) => (
+              <button
+                key={example}
+                type="button"
+                className="example"
+                onClick={() => {
+                  setGoal(example);
+                  goalBox.current?.focus();
+                }}
+              >
+                {example}
+              </button>
+            ))}
+          </div>
+        )}
       </form>
 
       <div className="card grow">
-        <div className="label">Steps</div>
+        <div className="row">
+          <span className="label">Steps</span>
+          {entries.length > 0 && !running && (
+            <button type="button" className="small" onClick={() => setEntries([])}>
+              Clear
+            </button>
+          )}
+        </div>
         <div className="log">
           {entries.length === 0 && (
             <p className="hint">
@@ -273,10 +354,69 @@ function EntryView({ entry }: { entry: Entry }) {
       return (
         <div className={`entry end ${entry.status === 'done' ? 'ok' : 'error'}`}>
           <strong>
-            {STATUS_TEXT[entry.status]} · {entry.steps} step{entry.steps === 1 ? '' : 's'}
+            {STATUS_TEXT[entry.status]} · {entry.steps} step{entry.steps === 1 ? '' : 's'} ·{' '}
+            {entry.seconds.toFixed(1)} s
           </strong>
           <span>{entry.message}</span>
+          {entry.tokens > 0 && (
+            <span className="hint small">
+              {entry.tokens.toLocaleString()} tokens, all on this PC
+            </span>
+          )}
         </div>
       );
   }
+}
+
+/** First run: what to do, with the recommended model one click away. */
+function GettingStarted({
+  models,
+  onOpenModels,
+}: {
+  models: ModelsState;
+  onOpenModels: () => void;
+}) {
+  const recommended = models.catalog.find((m) => m.recommended);
+  const download = recommended?.download;
+  return (
+    <div className="card getting-started">
+      <strong>Get started in three steps</strong>
+      <ol>
+        <li>
+          Download a model. It runs on this PC: nothing is sent anywhere.
+          {recommended && !recommended.installed && (
+            <div className="row">
+              {download?.status === 'downloading' ? (
+                <>
+                  <progress value={download.receivedBytes} max={download.totalBytes || 1} />
+                  <span className="hint">
+                    {Math.floor((download.receivedBytes / (download.totalBytes || 1)) * 100)} %
+                  </span>
+                </>
+              ) : (
+                <button type="button" onClick={() => api.downloadModel(recommended.source)}>
+                  Download {recommended.source.name} ({formatBytes(recommended.source.sizeBytes)})
+                </button>
+              )}
+            </div>
+          )}
+          {recommended?.installed && (
+            <div className="row">
+              <button
+                type="button"
+                onClick={() => void api.useModel({ kind: 'built-in', id: recommended.id })}
+              >
+                Use {recommended.source.name}
+              </button>
+            </div>
+          )}
+          <button type="button" className="link" onClick={onOpenModels}>
+            Other models
+          </button>
+        </li>
+        <li>Describe a goal in plain words, in any language.</li>
+        <li>Watch each step in the browser. Risky actions wait for your OK.</li>
+      </ol>
+    </div>
+  );
 }

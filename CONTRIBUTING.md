@@ -1,6 +1,6 @@
 # Contributing to AutoBrowse
 
-Thanks for your interest. AutoBrowse is at an early stage (milestone M0), so the most useful contributions right now are feedback on the roadmap, bench tasks, and small, focused pull requests.
+Thanks for your interest. AutoBrowse is at an early stage (milestones M0, M1 and M3 in progress), so the most useful contributions right now are feedback on the roadmap, bench tasks, and small, focused pull requests.
 
 ## Before you start
 

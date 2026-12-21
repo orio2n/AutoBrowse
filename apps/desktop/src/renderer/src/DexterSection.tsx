@@ -50,8 +50,9 @@ export function DexterSection() {
           Put a download of SteelmanLabs/Dexter-1-0.8B in <code>{state.modelDir}</code>.
         </p>
       ) : (
-        <p className="hint small">
-          Model: {state.modelDir} ({formatBytes(state.modelSizeBytes)})
+        <p className="hint small" title={state.modelDir}>
+          Model found in your models folder: {state.modelDir.split(/[\\/]/).pop()} ·{' '}
+          {formatBytes(state.modelSizeBytes)}
           {state.missingFiles.length > 0 && (
             <span className="error-text"> · missing {state.missingFiles.join(', ')}</span>
           )}

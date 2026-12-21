@@ -2,6 +2,7 @@
   "name": "@autobrowse/bench",
   "version": "0.0.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "Bench: local fixture sites, tasks and a runner that scores agents and models (ADR-007).",
   "type": "module",
   "scripts": {

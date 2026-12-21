@@ -210,10 +210,10 @@ Format: **ID — Title** · Status · Date, then Context, Decision, Alternatives
 
 - **Decision:** better-sqlite3 for run history, logs and settings; recipes as YAML files (easy to share, diff and version); models in the app data directory with a manifest.
 
-### ADR-009 — Licence: Apache-2.0 · Proposed (maintainer decision) · 2026-12-20
+### ADR-009 — Licence: Apache-2.0 · Accepted · 2026-12-21
 
 - **Context:** we want broad adoption and contributions, and compatibility with dependencies (Electron, llama.cpp and node-llama-cpp are MIT-licensed).
-- **Decision:** Apache-2.0, permissive with an explicit patent grant.
+- **Decision:** Apache-2.0, permissive with an explicit patent grant. Accepted on 2026-12-21 when the maintainer asked for the project to be published as open source; `LICENSE` is the unmodified Apache-2.0 text. Dexter-1 and its server are Apache-2.0 too.
 - **Alternatives:** MIT (simpler, no patent grant); AGPL-3.0 (forces forks to stay open, but deters some contributors and embedders).
 
 ### ADR-010 — Monorepo: npm workspaces, TypeScript strict, Vitest · Accepted · 2026-12-20

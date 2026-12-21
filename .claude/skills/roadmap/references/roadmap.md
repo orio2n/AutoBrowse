@@ -28,7 +28,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 - [x] Repository: npm workspaces, TypeScript strict, ESLint and Prettier, Vitest, layout from `architecture.md` (ADR-010)
 - [ ] CI on GitHub Actions: lint, typecheck and tests on Windows, macOS and Linux. 🟡 Workflow written (`.github/workflows/ci.yml`), not yet run on GitHub
-- [ ] Community files: LICENSE (decide ADR-009), CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md, issue and PR templates. 🟡 All but LICENSE are in
+- [x] Community files: LICENSE (Apache-2.0, ADR-009), CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md, issue and PR templates
 - [x] 🔬 Spike A, embedded browser control: an Electron window with a `WebContentsView` in its own session partition; through CDP, navigate, click an element by ref, type text, read URL and title (ADR-001, ADR-002)
 - [x] 🔬 Spike B, page snapshot: accessibility-tree snapshot with numbered refs for interactive elements; measure its size on 10 real sites; target a median of 3k tokens or less (ADR-004)
 - [x] 🔬 Spike C, local inference: (a) OpenAI-compatible client against Atomic Chat, Ollama and LM Studio with JSON-schema output; (b) node-llama-cpp in an Electron `utilityProcess`, loading a GGUF on the GPU with grammar-constrained JSON (ADR-003, ADR-005). Built-in runtime runs on CUDA with grammar-constrained JSON; not yet tested against a running external server (`docs/spikes/spike-c-inference.md`)
@@ -89,7 +89,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - [x] Downloader: resumable, sha256-verified, disk-space checked, with progress and cancel
 - [x] Model manager: installed models, disk usage, delete, set default
 - [ ] Built-in runtime: node-llama-cpp in a `utilityProcess`, automatic GPU backend selection, crash isolation and restart (ADR-003). 🟡 Runs in the main process with automatic GPU selection; isolation still to do
-- [ ] Onboarding wizard: hardware check → recommended model → download → demo task on a bundled fixture page
+- [ ] Onboarding wizard: hardware check → recommended model → download → demo task on a bundled fixture page. 🟡 The Agent tab shows a three-step guide with the recommended model one click away, and example goals; the bundled demo page is still to do
 - [ ] 🔬 Vision models (optional): VLM support (GGUF + mmproj) for screenshot reasoning on canvas-heavy pages
 - [ ] Mouse model (optional): Dexter-1 0.8B as the agent's "hands" for gestures the accessibility tree cannot express (ADR-011). 🟡 Client, `gesture` action, press gates, server install and start, Models-tab section and three L3 bench tasks landed; bench results with the real model and an in-app model download still to do
 

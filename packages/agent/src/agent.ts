@@ -12,6 +12,7 @@ import {
 import { executeAction } from './execute';
 import { gateFor, type Gate } from './gates';
 import { gestureSucceeded, pressGuard, type Hands } from './hands';
+import { detectLanguage } from './language';
 import { renderExtraction, renderTurn, type HistoryEntry } from './prompts';
 
 /**
@@ -158,7 +159,7 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
         }
         case 'extract': {
           const response = await provider.chat({
-            messages: renderExtraction(action.instruction, snapshot.text),
+            messages: renderExtraction(action.instruction, snapshot.text, detectLanguage(goal)),
             maxTokens: 300,
             ...(signal ? { signal } : {}),
           });

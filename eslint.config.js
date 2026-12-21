@@ -12,6 +12,8 @@ export default defineConfig(
       'coverage/**',
       'bench/results/**',
       'bench/sites/**',
+      '.dev-data/**',
+      '.tmp/**',
     ],
   },
   js.configs.recommended,

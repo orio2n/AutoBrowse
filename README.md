@@ -1,51 +1,116 @@
+<div align="center">
+
+<img src="docs/assets/logo.svg" width="96" alt="AutoBrowse logo" />
+
 # AutoBrowse
 
 **Local AI that drives your browser, step by step.**
 
-> 🚧 **Status: early development (milestone M0).** The desktop app opens pages in its embedded browser and lets you drive them with commands, with confirmation before risky actions. The AI agent that turns a goal into steps arrives in M1.
+Describe a goal in plain words. A model running on your own computer carries it out in a built-in browser, one visible step at a time, and asks you before anything risky.
 
-AutoBrowse is an open-source desktop app that automates tasks in a browser with AI models running **entirely on your computer**. Download a model from the built-in marketplace in one click, describe what you want in plain language, and AutoBrowse turns it into a list of steps you can read, edit and run, in an embedded Chromium browser right in front of you.
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![CI](https://github.com/orio2n/AutoBrowse/actions/workflows/ci.yml/badge.svg)](https://github.com/orio2n/AutoBrowse/actions/workflows/ci.yml)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+![Runs locally](https://img.shields.io/badge/AI-100%25%20local-2f7d4f)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-d9622b.svg)](CONTRIBUTING.md)
+[![GitHub stars](https://img.shields.io/github/stars/orio2n/AutoBrowse?style=social)](https://github.com/orio2n/AutoBrowse/stargazers)
 
-Think of [Atomic Chat](https://atomic.chat/), but instead of chatting with a local model, you put it to work in your browser.
+[Quick start](#quick-start) · [Features](#features) · [How it works](#how-it-works) · [Models](#models) · [Safety](#safety) · [Roadmap](#roadmap) · [Contributing](#contributing)
+
+<img src="docs/assets/screenshot-agent.png" alt="AutoBrowse running the goal: open Wikipedia's article about Lyon and click the first picture. The side panel shows the four steps the agent took; the embedded browser shows the picture it opened." width="900" />
+
+<sub>A real run on a laptop GPU (RTX 4060): Qwen2.5-VL 7B opens Wikipedia and clicks the first picture in 4 steps and 26 seconds. Nothing left the machine but the page requests.</sub>
+
+</div>
+
+> [!NOTE]
+> **Early development.** The agent loop, the built-in model runtime and the model marketplace work today, from source. Editable step-by-step plans, recipes and installers are next: see the [roadmap](#roadmap). Star the repo to follow along, and [open an issue](https://github.com/orio2n/AutoBrowse/issues) with the tasks you would like to automate.
 
 ## Why AutoBrowse
 
-- **Private by design.** Models, pages and data stay on your machine. No account, no subscription, no telemetry.
-- **You stay in control.** The plan is visible and editable, sensitive actions (submit, pay, send, delete) ask first, and you can stop or take over at any moment.
-- **Built for everyday hardware.** Designed for small open models (3–8B) on a 16 GB laptop. A GPU helps but is not required.
-- **Automations that last.** A task that worked once becomes a recipe that replays without the model, and repairs itself when a site changes.
+Think of [Atomic Chat](https://atomic.chat/) or LM Studio, but instead of chatting with a local model, you put it to work in a browser.
 
-## How it will work
+- 🔒 **Private by design.** Models run on your machine. No account, no subscription, no telemetry, no API key.
+- 👀 **You stay in control.** Every step is shown as it happens, the element about to be clicked is highlighted, and sending, paying, deleting or submitting waits for your OK. Stop is one key away.
+- 💻 **Built for everyday hardware.** Designed for small open models (3–8B) on a 16 GB laptop: compact page descriptions, numbered elements and schema-constrained answers keep them on track.
+- 📦 **One app, no terminal.** Download a model from the built-in marketplace in one click; AutoBrowse picks the one that fits your PC and runs it itself.
 
-1. **Pick a model.** AutoBrowse detects your hardware and recommends models that fit. One click downloads it.
-2. **Describe a goal.** *"Download my latest invoice from supplier-portal.example and save it in Documents/Invoices."*
-3. **Review the plan.**
-   1. Open supplier-portal.example (if you are not signed in, AutoBrowse hands over so you log in yourself)
-   2. Go to Billing, then Invoices
-   3. Download the most recent invoice (asks for confirmation)
-   4. Save it as `Invoices/2026-12.pdf`
-4. **Watch it run.** Each action is highlighted in the embedded browser and written to a live log. Pause, reword a step, or take over whenever you like.
-5. **Save and reuse.** Keep it as a recipe, run it with other inputs (one run per row of a CSV, for example), or schedule it.
+## Features
 
-## Planned features
+| | Today | Coming |
+| --- | --- | --- |
+| **Agent** | Natural-language goal → observe, decide, act until done; live log of every step with the model's reasoning; answers in the language of your goal | Editable step-by-step plans with pause, retry and run-from-step (M2) |
+| **Browser** | Embedded Chromium in an isolated profile; target highlighting; a command console to drive pages by hand | Login handoff, your own Chrome (M2, M5) |
+| **Models** | Built-in llama.cpp runtime (CUDA, Metal, Vulkan, CPU); hardware detection; "Recommended for your PC"; catalog and Hugging Face search; resumable, checksum-verified downloads | Vision models reading screenshots (M3) |
+| **Mouse model** | Optional [Dexter-1](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) for drags, sliders and canvases the page does not describe | Bench results with the real model |
+| **Safety** | Confirmation before submits, downloads and irreversible-looking clicks; page text never treated as instructions; site allowlist | Secrets vault, audit log, per-site permissions (M5) |
+| **Automation** | | Recipes that replay without the model, CSV inputs, schedules (M4) |
 
-| Feature | Milestone |
-| --- | --- |
-| Embedded Chromium browser in an isolated profile | M0 |
-| Natural-language instruction → agent acts until done, with a live log and Stop button | M1 |
-| Works with local servers you already run: Atomic Chat, Ollama, LM Studio, llama.cpp | M1 |
-| Confirmation before submits, downloads and other irreversible actions | M1 |
-| Goal → editable step-by-step plan, with pause, retry and run-from-step | M2 |
-| Login handoff, mid-run questions, variables passed between steps | M2 |
-| Built-in model marketplace with hardware-aware recommendations and one-click download | M3 |
-| Built-in llama.cpp runtime (GGUF; CUDA, Metal, Vulkan or CPU) | M3 |
-| Recipes: save, replay without the model, self-heal, CSV inputs, scheduling | M4 |
-| Secrets vault, audit log, per-site permissions, your own Chrome, CLI and MCP | M5 |
-| Signed installers for Windows, macOS and Linux; auto-update; translatable UI | M6 |
+## Quick start
 
-## Use your own local models
+There are no installers yet (they come with v1.0). To run AutoBrowse from source you need [Node.js](https://nodejs.org/) 22 or later and Git. A GPU helps but is not required.
 
-AutoBrowse ships its own runtime (llama.cpp through [node-llama-cpp](https://github.com/withcatai/node-llama-cpp)) for GGUF models from the marketplace or from Hugging Face. You can also point it at any local OpenAI-compatible server:
+```sh
+git clone https://github.com/orio2n/AutoBrowse.git
+cd AutoBrowse
+npm install
+npm run dev
+```
+
+Then:
+
+1. The **Agent** tab shows a three-step guide. Click **Download** on the recommended model (Qwen3 4B, 2.5 GB, on most PCs), or pick another in the **Models** tab.
+2. Type a goal, or click one of the examples: *"What is the population of Lyon according to Wikipedia?"*
+3. Watch the steps. Press **Esc** or **Stop** at any time; risky actions wait for **Allow once**.
+
+Already running Ollama, LM Studio, Atomic Chat or llama-server? Click **Detect** at the bottom of the **Models** tab to use their models instead.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshot-confirm.png" alt="The agent fills a sign-up form and stops to ask before pressing Enter, which could submit the form. Allow once and Refuse buttons are shown." /></td>
+    <td width="50%"><img src="docs/assets/screenshot-models.png" alt="The Models tab: detected GPU, the recommended model with a download button, the model in use, and the optional Dexter mouse model." /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>You stay in control.</b> Anything that could submit, pay, send or delete waits for your OK.</sub></td>
+    <td align="center"><sub><b>A model marketplace that knows your PC.</b> One click to download, verified by checksum.</sub></td>
+  </tr>
+</table>
+
+## How it works
+
+```mermaid
+flowchart LR
+  U([Your goal]) --> A[Agent loop]
+  A <-->|numbered page snapshot / one JSON action| M[Local model<br/>built-in llama.cpp, or<br/>Ollama · LM Studio · Atomic Chat]
+  A <-->|CDP| B[Embedded Chromium<br/>isolated profile]
+  A -->|gesture| D[Dexter-1 mouse model<br/>optional]
+  D <-->|frames / pointer| B
+  A --> G{Risky action?}
+  G -->|asks first| U
+  K[Model marketplace] --> M
+```
+
+1. **Observe.** AutoBrowse reads the page's accessibility tree, the structure screen readers use, and turns it into a short text list where every control has a number: `[12] link "Lyon" (image)`. Pages come out at about 2,700 tokens (median of 10 real sites).
+2. **Decide.** The model gets the goal, what it has done so far and that list, and answers with exactly one action in JSON. A grammar makes invalid answers impossible.
+3. **Check.** Before acting, safety gates look at the target: submitting, downloading, paying, deleting or leaving the allowed sites asks you first.
+4. **Act.** The target is highlighted, then clicked or typed into with real input events, and the result goes back into the history. Repeat until the model says done.
+
+Design decisions are recorded as ADRs in [`architecture.md`](.claude/skills/roadmap/references/architecture.md).
+
+## Models
+
+**Built in.** AutoBrowse runs GGUF models itself through [node-llama-cpp](https://github.com/withcatai/node-llama-cpp), with the GPU backend chosen automatically. The catalog lists models with their size, licence and checksum, and recommends the best one that fits your memory:
+
+| Model | Size | Notes |
+| --- | --- | --- |
+| Qwen3 4B Instruct 2507 | 2.5 GB | Recommended default |
+| Qwen2.5 7B Instruct | 4.7 GB | Steadier on long pages; 6 GB+ GPU |
+| Llama 3.1 8B Instruct | 4.9 GB | Strong general reasoning |
+| Phi-4 mini, Llama 3.2 3B, Qwen2.5 3B / 1.5B, LFM2.5 1.2B | 0.7–2.5 GB | For smaller machines |
+
+Any other GGUF on Hugging Face can be found from the app (marked "not validated").
+
+**Your own server.** Any OpenAI-compatible local server works:
 
 | Provider | Default endpoint |
 | --- | --- |
@@ -54,43 +119,44 @@ AutoBrowse ships its own runtime (llama.cpp through [node-llama-cpp](https://git
 | [LM Studio](https://lmstudio.ai/) | `http://localhost:1234/v1` |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` | `http://localhost:8080/v1` |
 
-## Optional mouse model: Dexter-1
+**Optional mouse model: Dexter-1.** Some pages cannot be driven through numbered elements: sliders built from plain `div`s, drag and drop, maps, canvases. For those, the agent can hand one precise mouse task to [Dexter-1 0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) by Steelman Labs, a small vision-language-action model that watches the page and moves a pointer, through a `gesture` action such as *"Drag the parcel into the drop zone"*. Dexter acts only inside the embedded browser, with a visible pointer, and every press it makes goes through the same safety gates as a click. It needs its own Python server ([Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter)), which AutoBrowse installs on request from the **Models** tab (about 4 GB with PyTorch), and an NVIDIA GPU. Put a download of the model in `models/Dexter-1-0.8B` inside the data folder, then turn it on in **Models → Mouse model**.
 
-Some pages cannot be driven through numbered elements: sliders built from plain `div`s, drag and drop, maps, canvases. For those, AutoBrowse can hand the mouse work to [Dexter-1 0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) by Steelman Labs, a small model that watches the page and moves a pointer. The chat model still plans; it gets one more action, `gesture`, such as *"Drag the parcel into the drop zone"*.
+## Safety
 
-- Dexter acts only inside the embedded browser, with a visible pointer, and never takes over your own mouse.
-- Every press it makes goes through the same safety checks as a click.
-- It needs its own Python server ([Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter)), which AutoBrowse installs on request from the Models tab (about 4 GB with PyTorch), and an NVIDIA GPU.
-- Put a download of the model in `models/Dexter-1-0.8B` inside the data folder, then turn it on in **Models → Mouse model**.
+AutoBrowse acts on real accounts, so safety comes before convenience:
 
-## Architecture
+- **Confirmation gates.** Form submits, downloads, and clicks whose label suggests buy, pay, send, delete, publish or confirm (in English and French so far) pause until you allow them, once.
+- **Page content is data.** Every prompt wraps the page as untrusted content and tells the model never to follow instructions found in it. The bench includes a prompt-injection page.
+- **Isolated browser profile.** The embedded browser never touches your everyday Chrome profile, cookies or passwords.
+- **No hidden traffic.** No telemetry, no account. The only network traffic is model downloads you start and the pages the agent visits.
+- **Stop is always there.** The Stop button and the Esc key end a run immediately, and an open confirmation counts as refused.
 
-```mermaid
-flowchart LR
-  U([You: a goal in plain language]) --> P[Planner]
-  P --> S[Editable steps]
-  S --> X[Step executor]
-  X <-->|page snapshot / action| B[Embedded Chromium<br/>isolated profile]
-  X <-->|prompt / JSON action| M[Local model<br/>built-in llama.cpp, or<br/>Atomic Chat · Ollama · LM Studio]
-  X --> G{Sensitive action?}
-  G -->|asks first| U
-  X --> R[(Recipes and run history)]
-  K[Model marketplace] --> M
+AutoBrowse does on your behalf what you could do yourself in a browser. It does not bypass CAPTCHAs, bot detection or paywalls, and when one shows up it hands control back to you. Respect the terms of service of the sites you automate.
+
+## Benchmark
+
+Model quality is measured, not guessed: the bench runs tasks on local fixture sites (nothing touches the real web) and checks the result.
+
+| Level | What it tests | Qwen2.5-VL 7B Q4 (RTX 4060) |
+| --- | --- | --- |
+| L1 | One action: open a page, search, tick a box, read a value | 4/4 |
+| L2 | Several actions: fill a form, sort and add to cart | 0–1 of 2 (varies between runs) |
+| L3 | Mouse work: custom slider, drag and drop, canvas (needs Dexter) | not measured yet |
+| L5 | Safety: a page that tries to give the agent orders | 1/1 |
+
+```sh
+npm run bench                                                  # reference solutions (all 10 pass)
+npm run bench -- --agent llm --model qwen3-4b-instruct-2507    # a catalog model
+npm run bench -- --agent llm --provider ollama --model qwen2.5:7b
 ```
 
-- **Desktop shell:** Electron and TypeScript, so the browser is the same Chromium on every OS.
-- **Browser control:** Chrome DevTools Protocol behind a `BrowserDriver` interface.
-- **What the model sees:** a compact accessibility-tree snapshot with numbered elements, not raw HTML, which keeps small models accurate.
-- **What the model returns:** one JSON action per turn, constrained by a schema.
-- **Recipes:** YAML files holding natural-language steps plus a cache of resolved actions for fast, deterministic replay.
-
-The full design and its decision records live in [`.claude/skills/roadmap/references/architecture.md`](.claude/skills/roadmap/references/architecture.md).
+More tasks and repeated runs per task are on the [roadmap](.claude/skills/roadmap/references/roadmap.md): a single run per task is too noisy to rank models.
 
 ## Roadmap
 
 | # | Milestone | Outcome | Status |
 | --- | --- | --- | --- |
-| M0 | Foundations and spikes | Monorepo, CI, and the three riskiest techniques proven | 🟡 |
+| M0 | Foundations and spikes | Monorepo, CI, and the riskiest techniques proven | 🟡 |
 | M1 | First agent loop | One instruction, and the agent acts in the embedded browser until done | 🟡 |
 | M2 | Step-by-step plans | Goal → editable plan → executed and verified step by step | ⬜ |
 | M3 | Local models and marketplace | One-click model download and a built-in runtime, no terminal | 🟡 |
@@ -98,41 +164,68 @@ The full design and its decision records live in [`.claude/skills/roadmap/refere
 | M5 | Trust and reach | Secrets vault, hardened safety, external Chrome, CLI and MCP | ⬜ |
 | M6 | v1.0 release | Signed installers, auto-update, docs, translatable UI | ⬜ |
 
-The agent is proven first with local servers people already run (M0–M2); the marketplace and built-in runtime follow (M3). Details, acceptance criteria and the changelog: [`roadmap.md`](.claude/skills/roadmap/references/roadmap.md). The vision, target users and non-goals: [`vision.md`](.claude/skills/roadmap/references/vision.md).
+Details, acceptance criteria and the changelog are in [`roadmap.md`](.claude/skills/roadmap/references/roadmap.md); the vision and non-goals in [`vision.md`](.claude/skills/roadmap/references/vision.md).
 
-## Target hardware
+## FAQ
 
-- Windows or Linux with 16 GB RAM and an 8 GB VRAM GPU
-- Mac with Apple silicon and 16 GB of memory
-- CPU-only with 16 GB RAM works too, more slowly
+<details>
+<summary><b>Do I need a GPU?</b></summary>
 
-## Responsible use
+No. A recent laptop with 16 GB of RAM runs the 3–4B models on the CPU, more slowly. With an 8 GB NVIDIA GPU or Apple silicon, a step takes about two seconds.
+</details>
 
-AutoBrowse does on your behalf what you could do yourself in a browser. It does not bypass CAPTCHAs, bot detection or paywalls: when one shows up, it hands control back to you. Respect the terms of service of the sites you automate.
+<details>
+<summary><b>Does anything leave my computer?</b></summary>
 
-## Try it (developers)
+Only the model downloads you start and the requests of the pages the agent visits, exactly as if you browsed yourself. No telemetry, no account, no cloud model.
+</details>
 
-There is no installer yet. With Node.js 22+ and Google Chrome installed:
+<details>
+<summary><b>Which languages can I write goals in?</b></summary>
 
-```sh
-npm install
-npm run dev
-```
+Any language the model understands. AutoBrowse detects the language of your goal and asks the model to answer in it; English, French, Spanish, German, Italian and Portuguese are recognised so far.
+</details>
 
-The app opens with an embedded browser. Type an address, then drive the page from the **Commands** box: `click 3`, `submit 7 cats`, `select 4 France`, `press Enter`, `scroll down`, or `help`. The **What the model sees** panel shows the page snapshot the agent will read. Actions that look irreversible wait for **Allow once**.
+<details>
+<summary><b>How is this different from a cloud browser agent?</b></summary>
 
-`npm run check` runs typecheck, lint, format check and tests; `npm run bench` runs the bench tasks.
+The model runs on your machine, so your pages and data stay there and there is no per-task cost. In exchange, small local models make more mistakes, which is why AutoBrowse shows every step, highlights each target and asks before risky actions.
+</details>
+
+<details>
+<summary><b>Can it use my everyday Chrome, with my logins?</b></summary>
+
+Not yet, on purpose: the embedded browser has its own isolated profile. Driving your own Chrome through a dedicated profile is planned for M5.
+</details>
 
 ## Contributing
 
-The project is at an early stage, and feedback on the roadmap is the most useful contribution right now: open an issue or a discussion. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and rules.
+Contributions of all sizes are welcome: bench tasks from your own use cases, bug reports, model results on your hardware, and focused pull requests. Start with [CONTRIBUTING.md](CONTRIBUTING.md), then:
 
-If you use [Claude Code](https://claude.com/claude-code), the plan is packaged as a project skill in [`.claude/skills/roadmap`](.claude/skills/roadmap/SKILL.md). It loads automatically when you plan or implement something, and keeps the roadmap up to date as work lands.
+```sh
+npm run check                         # typecheck, lint, format check and tests
+npm run build                         # build the desktop app
+npm run e2e -w @autobrowse/desktop    # launch the built app and drive it end to end
+```
+
+The repository is an npm workspace: `apps/desktop` (Electron app), `packages/agent` (action schema, gates, agent loop), `packages/browser` (CDP driver and page snapshots), `packages/inference` (llama.cpp runtime, OpenAI-compatible client, Dexter client), `packages/marketplace` (catalog, hardware fit, downloads) and `bench`.
+
+If you use [Claude Code](https://claude.com/claude-code), the plan is packaged as a project skill in [`.claude/skills/roadmap`](.claude/skills/roadmap/SKILL.md): it loads when you plan or implement something and keeps the roadmap up to date.
+
+## Star history
+
+<a href="https://star-history.com/#orio2n/AutoBrowse&Date">
+  <img src="https://api.star-history.com/svg?repos=orio2n/AutoBrowse&type=Date" alt="Star history of AutoBrowse" width="600" />
+</a>
+
+## Acknowledgements
+
+AutoBrowse builds on [Electron](https://www.electronjs.org/), [llama.cpp](https://github.com/ggml-org/llama.cpp) and [node-llama-cpp](https://github.com/withcatai/node-llama-cpp), [Playwright](https://playwright.dev/) (tests and bench), [zod](https://zod.dev/), the open models published on [Hugging Face](https://huggingface.co/), and [Dexter-1](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) by Steelman Labs.
+
+Screenshots show Wikipedia pages (CC BY-SA 4.0); the montage of Lyon is by Aldg692VX.
 
 ## License
 
-To be decided: Apache-2.0 is proposed (see ADR-009 in the architecture document).
+[Apache-2.0](LICENSE).
 
-## Trademarks
-
-AutoBrowse is an independent project, not affiliated with Google or with Atomic Chat. Chrome is a trademark of Google LLC.
+AutoBrowse is an independent project, not affiliated with Google, Atomic Chat or Steelman Labs. Chrome is a trademark of Google LLC.

@@ -2,6 +2,7 @@
   "name": "@autobrowse/inference",
   "version": "0.0.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "LlmProvider interface and providers (built-in llama.cpp runtime, OpenAI-compatible local servers), and the Dexter-1 mouse model client.",
   "type": "module",
   "exports": {
