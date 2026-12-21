@@ -70,7 +70,16 @@ try {
   };
   const ui = await findUi();
   await ui.waitForSelector('text=AutoBrowse');
+  // The Models tab shows the detected hardware and the catalog.
+  await ui.getByRole('tab', { name: 'Models' }).click();
+  await ui.getByText('Recommended for your PC').waitFor({ timeout: 30_000 });
+  console.log('✓ models tab lists the catalog with a recommendation');
+  if (process.env.SMOKE_SCREENSHOTS) {
+    await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'models.png') });
+  }
 
+  // Manual commands and the snapshot live in the Commands tab.
+  await ui.getByRole('tab', { name: 'Commands' }).click();
   const snapshotText = () => ui.locator('.snapshot pre').innerText();
   const refOf = async (pattern: RegExp) => {
     const match = pattern.exec(await snapshotText());

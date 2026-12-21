@@ -1,0 +1,25 @@
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { app } from 'electron';
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Where AutoBrowse keeps its data. Installed builds use the OS app-data folder. Development
+ * builds keep everything in `<repo>/.dev-data` (git-ignored), so models downloaded while
+ * developing are shared with the bench and easy to find or delete.
+ */
+export function dataDir(): string {
+  if (process.env.AUTOBROWSE_DATA_DIR) return process.env.AUTOBROWSE_DATA_DIR;
+  if (app.isPackaged) return app.getPath('userData');
+  // apps/desktop/out/main → repository root
+  return join(resolve(here, '../../../..'), '.dev-data');
+}
+
+export function modelsDir(): string {
+  return process.env.AUTOBROWSE_MODELS_DIR ?? join(dataDir(), 'models');
+}
+
+export function settingsPath(): string {
+  return join(dataDir(), 'settings.json');
+}

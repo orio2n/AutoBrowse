@@ -1,0 +1,340 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import {
+  detectLocalServers,
+  OpenAICompatibleProvider,
+  PROVIDER_PRESETS,
+  type LlmProvider,
+} from '@autobrowse/inference';
+import { detectHardware, type HardwareInfo } from '@autobrowse/inference/hardware';
+import type { LlamaCppProvider as LlamaCppProviderType } from '@autobrowse/inference/llama-cpp';
+import {
+  assessFit,
+  CATALOG,
+  listHubGgufFiles,
+  ModelLibrary,
+  modelId,
+  recommend,
+  searchHubModels,
+  type DownloadState,
+} from '@autobrowse/marketplace';
+import { errorMessage } from '@autobrowse/shared';
+import type {
+  ActiveModelChoice,
+  ActiveModelView,
+  DownloadView,
+  HubFileView,
+  HubResultView,
+  ModelCardView,
+  ModelServerView,
+  ModelSourceView,
+  ModelsState,
+} from '../shared/ipc';
+
+interface Settings {
+  activeModel?: ActiveModelChoice;
+}
+
+/**
+ * Models in the app: hardware, catalog, downloads, installed models, local servers, and the one
+ * provider the agent uses. Emits the whole state on every change; it is small.
+ */
+export class ModelService {
+  private readonly library: ModelLibrary;
+  private hardware: HardwareInfo | null = null;
+  private servers: ModelServerView[] = [];
+  private failures = new Map<string, string>();
+  private progress = new Map<string, { receivedBytes: number; totalBytes: number }>();
+  private settings: Settings;
+  private provider: LlmProvider | null = null;
+  private providerKey = '';
+  private active: ActiveModelView | null = null;
+  private listeners = new Set<(state: ModelsState) => void>();
+  private emitTimer: NodeJS.Timeout | undefined;
+
+  constructor(
+    private readonly dir: string,
+    private readonly settingsFile: string,
+  ) {
+    this.library = new ModelLibrary(dir);
+    this.settings = this.readSettings();
+  }
+
+  async init(): Promise<void> {
+    this.hardware = await detectHardware();
+    await this.refreshServers();
+    if (this.settings.activeModel) {
+      // Restore the last choice without blocking start-up on loading a large model.
+      void this.use(this.settings.activeModel).catch(() => undefined);
+    } else {
+      this.emit();
+    }
+  }
+
+  onChange(listener: (state: ModelsState) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  async refreshServers(): Promise<void> {
+    const found = await detectLocalServers();
+    this.servers = found.map((s) => ({ ...s, models: s.models.map((m) => m.id) }));
+  }
+
+  state(): ModelsState {
+    const machine = this.machine();
+    const installed = this.library.list();
+    const installedIds = new Set(installed.map((m) => m.id));
+    const best = machine ? recommend(CATALOG.models, machine) : undefined;
+
+    const catalog: ModelCardView[] = CATALOG.models.map((m) => {
+      const source: ModelSourceView = {
+        repo: m.repo,
+        file: m.file,
+        name: m.name,
+        sizeBytes: m.sizeBytes,
+        sha256: m.sha256,
+        catalogId: m.id,
+      };
+      return this.card(source, {
+        description: m.description,
+        parameters: m.parameters,
+        quantization: m.quantization,
+        license: m.license,
+        recommended: best?.id === m.id,
+        installed: installedIds.has(modelId(source)),
+      });
+    });
+    const catalogIds = new Set(catalog.map((c) => c.id));
+    const others = installed
+      .filter((m) => !catalogIds.has(m.id))
+      .map((m) => this.card(m, { description: m.repo, recommended: false, installed: true }));
+    // Downloads started from a search that are not finished yet.
+    for (const [id] of this.progress) {
+      if (!catalogIds.has(id) && !others.some((o) => o.id === id)) {
+        const [owner, name, ...rest] = id.split('/');
+        const source = {
+          repo: `${owner}/${name}`,
+          file: rest.join('/'),
+          name: rest.join('/'),
+          sizeBytes: this.progress.get(id)!.totalBytes,
+        };
+        others.push(
+          this.card(source, { description: source.repo, recommended: false, installed: false }),
+        );
+      }
+    }
+
+    return {
+      hardware: this.hardware
+        ? {
+            ramBytes: this.hardware.ramBytes,
+            gpu: this.hardware.gpu,
+            gpuName: this.hardware.gpuNames[0],
+            vramBytes: this.hardware.vramBytes,
+          }
+        : null,
+      catalog,
+      others,
+      servers: this.servers,
+      active: this.active,
+      modelsDir: this.dir,
+    };
+  }
+
+  download(source: ModelSourceView): void {
+    const id = modelId(source);
+    this.failures.delete(id);
+    this.progress.set(id, { receivedBytes: 0, totalBytes: source.sizeBytes });
+    this.emit();
+    void this.library.download(source, (downloadId: string, state: DownloadState) => {
+      if (state.status === 'downloading') {
+        this.progress.set(downloadId, {
+          receivedBytes: state.receivedBytes,
+          totalBytes: state.totalBytes,
+        });
+      } else {
+        this.progress.delete(downloadId);
+        if (state.status === 'failed') this.failures.set(downloadId, state.error);
+      }
+      this.emit();
+    });
+  }
+
+  cancel(id: string): void {
+    this.library.cancel(id);
+  }
+
+  async remove(id: string): Promise<void> {
+    if (this.active?.choice.kind === 'built-in' && this.active.choice.id === id) {
+      await this.dropProvider();
+      this.active = null;
+      this.settings.activeModel = undefined;
+      this.saveSettings();
+    }
+    await this.library.remove(id);
+    this.emit();
+  }
+
+  /** Make a model the one the agent uses, and load it. */
+  async use(choice: ActiveModelChoice): Promise<void> {
+    const key = JSON.stringify(choice);
+    this.settings.activeModel = choice;
+    this.saveSettings();
+    if (key === this.providerKey && this.provider) return;
+    await this.dropProvider();
+
+    if (choice.kind === 'server') {
+      const preset = PROVIDER_PRESETS.find((p) => p.id === choice.serverId);
+      if (!preset) throw new Error(`Unknown server ${choice.serverId}`);
+      this.provider = new OpenAICompatibleProvider({ ...preset, model: choice.model });
+      this.providerKey = key;
+      this.active = { choice, label: `${choice.model} · ${preset.label}`, status: 'ready' };
+      this.emit();
+      return;
+    }
+
+    const model = this.library.get(choice.id);
+    if (!model) {
+      this.active = {
+        choice,
+        label: choice.id,
+        status: 'error',
+        detail: 'This model is not downloaded',
+      };
+      this.emit();
+      return;
+    }
+    const { LlamaCppProvider } = await import('@autobrowse/inference/llama-cpp');
+    const provider: LlamaCppProviderType = new LlamaCppProvider({
+      modelPath: model.path,
+      modelName: model.name,
+      onLoadProgress: (p) => {
+        if (this.active?.status === 'loading') {
+          this.active = { ...this.active, detail: `${Math.round(p * 100)} %` };
+          this.emit();
+        }
+      },
+    });
+    this.provider = provider;
+    this.providerKey = key;
+    this.active = { choice, label: model.name, status: 'loading' };
+    this.emit();
+    try {
+      await provider.load();
+      const backend = await provider.backend();
+      if (this.provider === provider) {
+        this.active = {
+          choice,
+          label: model.name,
+          status: 'ready',
+          detail: backend ? `on ${backend.toUpperCase()}` : 'on CPU',
+        };
+      }
+    } catch (error) {
+      if (this.provider === provider) {
+        this.provider = null;
+        this.providerKey = '';
+        this.active = { choice, label: model.name, status: 'error', detail: errorMessage(error) };
+      }
+    }
+    this.emit();
+  }
+
+  /** The provider the agent should use, once ready. */
+  currentProvider(): LlmProvider | null {
+    return this.active?.status === 'ready' ? this.provider : null;
+  }
+
+  async searchHub(query: string): Promise<HubResultView[]> {
+    return searchHubModels(query);
+  }
+
+  async listHubFiles(repo: string): Promise<HubFileView[]> {
+    const machine = this.machine();
+    const files = await listHubGgufFiles(repo);
+    return files.map((f) => ({
+      source: {
+        repo,
+        file: f.file,
+        name: f.file.replace(/\.gguf$/i, ''),
+        sizeBytes: f.sizeBytes,
+        ...(f.sha256 ? { sha256: f.sha256 } : {}),
+      },
+      ...(f.quantization ? { quantization: f.quantization } : {}),
+      fit: machine ? assessFit(f.sizeBytes, machine) : 'cpu',
+    }));
+  }
+
+  async dispose(): Promise<void> {
+    await this.dropProvider();
+  }
+
+  // ── internals ────────────────────────────────────────────────────────────
+
+  private machine() {
+    return this.hardware
+      ? {
+          ramBytes: this.hardware.ramBytes,
+          vramBytes: this.hardware.vramBytes,
+          gpu: this.hardware.gpu,
+        }
+      : null;
+  }
+
+  private card(
+    source: ModelSourceView,
+    extra: Omit<ModelCardView, 'id' | 'source' | 'fit' | 'download'>,
+  ): ModelCardView {
+    const id = modelId(source);
+    const machine = this.machine();
+    const progress = this.progress.get(id);
+    const failure = this.failures.get(id);
+    const download: DownloadView | undefined = progress
+      ? { status: 'downloading', ...progress }
+      : failure
+        ? { status: 'failed', error: failure }
+        : undefined;
+    return {
+      id,
+      source,
+      fit: machine ? assessFit(source.sizeBytes, machine) : 'cpu',
+      ...extra,
+      ...(download ? { download } : {}),
+    };
+  }
+
+  private async dropProvider(): Promise<void> {
+    const previous = this.provider;
+    this.provider = null;
+    this.providerKey = '';
+    if (previous && 'dispose' in previous) {
+      await (previous as LlamaCppProviderType).dispose().catch(() => undefined);
+    }
+  }
+
+  private emit(): void {
+    // Downloads report often; coalesce updates to a few per second.
+    if (this.emitTimer) return;
+    this.emitTimer = setTimeout(() => {
+      this.emitTimer = undefined;
+      const state = this.state();
+      for (const listener of this.listeners) listener(state);
+    }, 100);
+  }
+
+  private readSettings(): Settings {
+    try {
+      return existsSync(this.settingsFile)
+        ? (JSON.parse(readFileSync(this.settingsFile, 'utf-8')) as Settings)
+        : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private saveSettings(): void {
+    mkdirSync(dirname(this.settingsFile), { recursive: true });
+    writeFileSync(this.settingsFile, JSON.stringify(this.settings, null, 2));
+  }
+}

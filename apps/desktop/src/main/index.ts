@@ -1,10 +1,19 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BaseWindow, shell, WebContentsView } from 'electron';
+import { IPC } from '../shared/ipc';
+import { AgentRunner } from './agent-runner';
 import { AutomationBrowser } from './automation-browser';
 import { registerIpc } from './ipc';
+import { ModelService } from './models';
+import { modelsDir, settingsPath } from './paths';
 
 const here = dirname(fileURLToPath(import.meta.url));
+
+// Name the app before anything reads app paths, so data lands in an "AutoBrowse" folder.
+app.setName('AutoBrowse');
+
+const models = new ModelService(modelsDir(), settingsPath());
 
 function createWindow(): void {
   const window = new BaseWindow({
@@ -37,7 +46,10 @@ function createWindow(): void {
   layout();
   window.on('resize', layout);
 
-  registerIpc(ui.webContents, browser);
+  const agent = new AgentRunner(browser, models, (event) => {
+    if (!ui.webContents.isDestroyed()) ui.webContents.send(IPC.agentEvent, event);
+  });
+  registerIpc(ui.webContents, browser, models, agent);
 
   // Links in our own UI open in the user's default browser, never inside the app.
   ui.webContents.setWindowOpenHandler(({ url }) => {
@@ -51,6 +63,7 @@ function createWindow(): void {
   else void ui.webContents.loadFile(join(here, '../renderer/index.html'));
 
   window.on('closed', () => {
+    agent.stop();
     ui.webContents.close();
     browser.contents.close();
   });
@@ -58,6 +71,7 @@ function createWindow(): void {
 
 void app.whenReady().then(() => {
   createWindow();
+  void models.init();
   app.on('activate', () => {
     if (BaseWindow.getAllWindows().length === 0) createWindow();
   });
@@ -65,4 +79,8 @@ void app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('will-quit', () => {
+  void models.dispose();
 });

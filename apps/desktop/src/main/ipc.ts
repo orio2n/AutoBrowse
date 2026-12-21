@@ -6,17 +6,19 @@ import {
   isBrowserAction,
 } from '@autobrowse/agent';
 import { normalizeUrl } from '@autobrowse/browser';
-import { detectLocalServers } from '@autobrowse/inference';
 import { errorMessage } from '@autobrowse/shared';
 import { ipcMain, type WebContents } from 'electron';
 import {
   IPC,
+  type ActiveModelChoice,
   type ActResult,
-  type ModelServerView,
+  type ModelSourceView,
   type Rect,
   type SnapshotView,
 } from '../shared/ipc';
+import type { AgentRunner } from './agent-runner';
 import type { AutomationBrowser } from './automation-browser';
+import type { ModelService } from './models';
 
 const HANDLED_CHANNELS = [
   IPC.navigate,
@@ -25,7 +27,19 @@ const HANDLED_CHANNELS = [
   IPC.reload,
   IPC.snapshot,
   IPC.act,
-  IPC.detectModelServers,
+  IPC.modelsState,
+  IPC.removeModel,
+  IPC.useModel,
+  IPC.searchHub,
+  IPC.listHubFiles,
+  IPC.runGoal,
+];
+const LISTENED_CHANNELS = [
+  IPC.setBounds,
+  IPC.downloadModel,
+  IPC.cancelDownload,
+  IPC.stopGoal,
+  IPC.answerAgent,
 ];
 
 /** How long the target stays highlighted before the action runs, so the user can see it. */
@@ -41,10 +55,29 @@ function isRect(value: unknown): value is Rect {
   );
 }
 
-/** Wire the UI to the automation browser. Call once per window. */
-export function registerIpc(ui: WebContents, browser: AutomationBrowser): void {
+function isSource(value: unknown): value is ModelSourceView {
+  if (!value || typeof value !== 'object') return false;
+  const s = value as Record<string, unknown>;
+  return (
+    typeof s.repo === 'string' &&
+    /^[\w.-]+\/[\w.-]+$/.test(s.repo) &&
+    typeof s.file === 'string' &&
+    s.file.toLowerCase().endsWith('.gguf') &&
+    !s.file.includes('..') &&
+    typeof s.name === 'string' &&
+    typeof s.sizeBytes === 'number'
+  );
+}
+
+/** Wire the UI to the automation browser, the models and the agent. Call once per window. */
+export function registerIpc(
+  ui: WebContents,
+  browser: AutomationBrowser,
+  models: ModelService,
+  agent: AgentRunner,
+): void {
   for (const channel of HANDLED_CHANNELS) ipcMain.removeHandler(channel);
-  ipcMain.removeAllListeners(IPC.setBounds);
+  for (const channel of LISTENED_CHANNELS) ipcMain.removeAllListeners(channel);
 
   const { driver } = browser;
 
@@ -137,10 +170,52 @@ export function registerIpc(ui: WebContents, browser: AutomationBrowser): void {
     });
   });
 
-  ipcMain.handle(IPC.detectModelServers, async (event): Promise<ModelServerView[]> => {
-    if (!fromUi(event)) return [];
-    const servers = await detectLocalServers();
-    return servers.map((s) => ({ ...s, models: s.models.map((m) => m.id) }));
+  // ── models ───────────────────────────────────────────────────────────────
+
+  ipcMain.handle(IPC.modelsState, async (event, options?: { refreshServers?: boolean }) => {
+    if (!fromUi(event)) return undefined;
+    if (options?.refreshServers) await models.refreshServers();
+    return models.state();
+  });
+  ipcMain.on(IPC.downloadModel, (event, source: unknown) => {
+    if (fromUi(event) && isSource(source)) models.download(source);
+  });
+  ipcMain.on(IPC.cancelDownload, (event, id: unknown) => {
+    if (fromUi(event) && typeof id === 'string') models.cancel(id);
+  });
+  ipcMain.handle(IPC.removeModel, async (event, id: unknown) => {
+    if (fromUi(event) && typeof id === 'string') await models.remove(id);
+  });
+  ipcMain.handle(IPC.useModel, async (event, choice: ActiveModelChoice) => {
+    if (fromUi(event)) await models.use(choice);
+  });
+  ipcMain.handle(IPC.searchHub, async (event, query: unknown) => {
+    if (!fromUi(event) || typeof query !== 'string' || !query.trim()) return [];
+    return models.searchHub(query.trim());
+  });
+  ipcMain.handle(IPC.listHubFiles, async (event, repo: unknown) => {
+    if (!fromUi(event) || typeof repo !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return [];
+    return models.listHubFiles(repo);
+  });
+  const unsubscribe = models.onChange((state) => {
+    if (!ui.isDestroyed()) ui.send(IPC.modelsChanged, state);
+  });
+  ui.once('destroyed', unsubscribe);
+
+  // ── agent ────────────────────────────────────────────────────────────────
+
+  ipcMain.handle(IPC.runGoal, async (event, goal: unknown) => {
+    if (!fromUi(event) || typeof goal !== 'string' || !goal.trim()) return;
+    await agent.run(goal.trim());
+  });
+  ipcMain.on(IPC.stopGoal, (event) => {
+    if (fromUi(event)) agent.stop();
+  });
+  ipcMain.on(IPC.answerAgent, (event, id: unknown, value: unknown) => {
+    if (!fromUi(event) || typeof id !== 'number') return;
+    if (typeof value === 'boolean' || typeof value === 'string' || value === null) {
+      agent.answer(id, value);
+    }
   });
 
   browser.onStateChange((state) => {

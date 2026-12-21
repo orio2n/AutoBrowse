@@ -6,6 +6,7 @@ const workspacePackages = [
   '@autobrowse/agent',
   '@autobrowse/browser',
   '@autobrowse/inference',
+  '@autobrowse/marketplace',
   '@autobrowse/shared',
 ];
 

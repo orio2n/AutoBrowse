@@ -264,3 +264,244 @@ button.small {
   place-items: center;
   background: #fff;
 }
+
+/* ── tabs ───────────────────────────────────────────────── */
+
+.tabs {
+  margin-left: auto;
+  display: flex;
+  gap: 2px;
+  background: var(--bg);
+  border-radius: 8px;
+  padding: 2px;
+}
+
+.tab {
+  background: transparent;
+  color: var(--muted);
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.tab.selected {
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+}
+
+.tab-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tab-body[hidden] {
+  display: none;
+}
+
+.tab-body.scroll {
+  overflow-y: auto;
+}
+
+.agent,
+.commands,
+.models {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.small {
+  font-size: 12px;
+}
+
+.error-text {
+  color: var(--error);
+  font-size: 12px;
+}
+
+/* ── model chip and agent log ───────────────────────────── */
+
+.model-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.model-chip .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+}
+
+.model-chip.ready .dot {
+  background: var(--ok);
+}
+
+.model-chip.loading .dot {
+  background: #e0a000;
+}
+
+.model-chip.error .dot {
+  background: var(--error);
+}
+
+button.stop {
+  background: var(--error);
+}
+
+.entry.start {
+  background: transparent;
+  border-left: 3px solid var(--accent);
+  border-radius: 0;
+}
+
+.entry.step .step-number {
+  font-size: 11px;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--border);
+  display: inline-grid;
+  place-items: center;
+}
+
+.entry.step .thought {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.entry.step.ok > span {
+  color: var(--ok);
+}
+
+.entry.step.error > span,
+.entry.end.error > span {
+  color: var(--error);
+}
+
+.entry.end.ok {
+  background: #e8f3ec;
+}
+
+.entry.end.error {
+  background: #fbeceb;
+}
+
+/* ── models ─────────────────────────────────────────────── */
+
+.hardware {
+  margin: 0;
+  font-size: 13px;
+}
+
+.model {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.model.highlight {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.model.active {
+  background: #f3faf5;
+}
+
+.model .description {
+  font-size: 13px;
+}
+
+.model progress {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.fit {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.hub-file .fit {
+  margin-left: 6px;
+}
+
+.fit.gpu {
+  background: #e8f3ec;
+  color: var(--ok);
+}
+
+.fit.cpu {
+  background: var(--warn-bg);
+  color: #8a4b0f;
+}
+
+.fit.too-large {
+  background: #fbeceb;
+  color: var(--error);
+}
+
+.active-badge {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.hub,
+.servers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hub-result {
+  display: flex;
+  justify-content: space-between;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  text-align: left;
+}
+
+button.link {
+  background: transparent;
+  color: var(--accent);
+  padding: 0;
+  text-align: left;
+}
+
+.hub-file {
+  font-size: 13px;
+}
+
+.tab-body.scroll {
+  overflow-x: hidden;
+  padding-right: 4px;
+}
+
+.hint.small {
+  overflow-wrap: anywhere;
+}

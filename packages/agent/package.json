@@ -5,7 +5,8 @@
   "description": "Action schema, safety gates, planner and step executor. Depends on interfaces, never on Electron.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./commands": "./src/commands.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

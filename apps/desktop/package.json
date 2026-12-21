@@ -16,7 +16,9 @@
     "@autobrowse/agent": "*",
     "@autobrowse/browser": "*",
     "@autobrowse/inference": "*",
+    "@autobrowse/marketplace": "*",
     "@autobrowse/shared": "*",
+    "node-llama-cpp": "^3.22.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
