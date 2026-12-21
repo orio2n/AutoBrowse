@@ -1,0 +1,160 @@
+/**
+ * End-to-end smoke test: launches the built app, opens a local page in the embedded browser,
+ * drives it from the command console, and checks that a gated action asks for confirmation.
+ *
+ * Run with: npm run e2e -w @autobrowse/desktop   (after npm run build)
+ * Set SMOKE_SCREENSHOTS=<dir> to save screenshots of the UI and the embedded page.
+ */
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Page } from 'playwright-core';
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const electronPath = createRequire(import.meta.url)('electron') as string;
+
+const PAGE = `<!doctype html><title>Test shop</title>
+<h1>Test shop</h1>
+<form action="/results" role="search"><input type="search" name="q" aria-label="Search products"><button>Search</button></form>
+<button onclick="document.body.insertAdjacentHTML('beforeend','<p>Account deleted</p>')">Delete account</button>`;
+
+const server = createServer((req, res) => {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  res.setHeader('content-type', 'text/html');
+  res.end(
+    url.pathname === '/results'
+      ? `<!doctype html><title>Results</title><p>You searched for ${url.searchParams.get('q')}</p>`
+      : PAGE,
+  );
+});
+await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+// Launch Electron ourselves with a DevTools port and connect over CDP: Playwright's own
+// Electron launcher hangs with this app (ESM main process, BaseWindow + WebContentsView).
+const child = spawn(electronPath, [appDir, '--remote-debugging-port=0'], {
+  stdio: ['ignore', 'ignore', 'pipe'],
+});
+const wsEndpoint = await new Promise<string>((done, reject) => {
+  let stderr = '';
+  const timer = setTimeout(() => reject(new Error(`Electron did not start:\n${stderr}`)), 30_000);
+  child.stderr.on('data', (chunk: Buffer) => {
+    stderr += chunk.toString();
+    const match = /DevTools listening on (ws:\/\/\S+)/.exec(stderr);
+    if (match?.[1]) {
+      clearTimeout(timer);
+      done(match[1]);
+    }
+  });
+  child.on('exit', (code) => reject(new Error(`Electron exited with code ${code}:\n${stderr}`)));
+});
+const browser = await chromium.connectOverCDP(wsEndpoint);
+const allPages = () => browser.contexts().flatMap((c) => c.pages());
+
+try {
+  const findUi = async (): Promise<Page> => {
+    for (let i = 0; i < 50; i++) {
+      const page = allPages().find((p) => p.url().endsWith('/renderer/index.html'));
+      if (page) return page;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    throw new Error(
+      `UI page not found among: ${allPages()
+        .map((p) => p.url())
+        .join(', ')}`,
+    );
+  };
+  const ui = await findUi();
+  await ui.waitForSelector('text=AutoBrowse');
+
+  const snapshotText = () => ui.locator('.snapshot pre').innerText();
+  const refOf = async (pattern: RegExp) => {
+    const match = pattern.exec(await snapshotText());
+    assert.ok(match?.[1], `pattern ${pattern} not found in snapshot:\n${await snapshotText()}`);
+    return match[1];
+  };
+  const command = async (text: string) => {
+    await ui.getByLabel('Command').fill(text);
+    await ui.getByLabel('Command').press('Enter');
+  };
+
+  // 1. Open a page from the address bar; the snapshot shows it.
+  await ui.getByLabel('Address').fill(`${base}/`);
+  await ui.getByLabel('Address').press('Enter');
+  await ui.waitForFunction(() =>
+    document.querySelector('.snapshot pre')?.textContent?.includes('Test shop'),
+  );
+  console.log('✓ page opened and snapshot shown');
+
+  // 2. A search is not gated: it runs straight away.
+  await command(`submit ${await refOf(/\[(\d+)\] searchbox "Search products"/)} cats`);
+  await ui.waitForFunction(() =>
+    document.querySelector('.snapshot pre')?.textContent?.includes('You searched for cats'),
+  );
+  console.log('✓ typed and submitted a search');
+
+  // 3. A "Delete account" click is gated: nothing happens until the user allows it.
+  await ui.getByLabel('Back').click();
+  await ui.waitForFunction(() =>
+    document.querySelector('.snapshot pre')?.textContent?.includes('Delete account'),
+  );
+  await command(`click ${await refOf(/\[(\d+)\] button "Delete account"/)}`);
+  await ui.getByRole('alertdialog').waitFor();
+  assert.ok(
+    !(await snapshotText()).includes('Account deleted'),
+    'gated action ran without confirmation',
+  );
+  console.log('✓ irreversible-looking click asked for confirmation');
+  if (process.env.SMOKE_SCREENSHOTS) {
+    await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'ui-confirm.png') });
+  }
+  await ui.getByRole('button', { name: 'Allow once' }).click();
+  await ui.waitForFunction(() =>
+    document.querySelector('.snapshot pre')?.textContent?.includes('Account deleted'),
+  );
+  console.log('✓ allowed once, then it ran');
+
+  if (process.env.SMOKE_SCREENSHOTS) {
+    await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'ui.png') });
+    const page = allPages().find((p) => p.url().startsWith(base));
+    await page?.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'page.png') });
+  }
+  console.log('Smoke test passed');
+} catch (error) {
+  // Show what the UI looked like when it failed.
+  const ui = allPages().find((p) => p.url().endsWith('/renderer/index.html'));
+  if (ui) {
+    console.error(
+      '--- log ---\n' +
+        (await ui
+          .locator('.log')
+          .innerText()
+          .catch(() => '?')),
+    );
+    console.error(
+      '--- snapshot ---\n' +
+        (await ui
+          .locator('.snapshot pre')
+          .innerText()
+          .catch(() => '?')),
+    );
+    if (process.env.SMOKE_SCREENSHOTS) {
+      await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'ui-failure.png') });
+    }
+  }
+  console.error(
+    '--- pages ---\n' +
+      allPages()
+        .map((p) => p.url())
+        .join('\n'),
+  );
+  throw error;
+} finally {
+  await browser.close().catch(() => undefined);
+  child.kill();
+  server.close();
+}

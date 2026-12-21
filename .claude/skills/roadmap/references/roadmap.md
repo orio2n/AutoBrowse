@@ -27,7 +27,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - [x] Repository: npm workspaces, TypeScript strict, ESLint and Prettier, Vitest, layout from `architecture.md` (ADR-010)
 - [ ] CI on GitHub Actions: lint, typecheck and tests on Windows, macOS and Linux
 - [ ] Community files: LICENSE (decide ADR-009), CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md, issue and PR templates
-- [ ] 🔬 Spike A, embedded browser control: an Electron window with a `WebContentsView` in its own session partition; through CDP, navigate, click an element by ref, type text, read URL and title (ADR-001, ADR-002)
+- [x] 🔬 Spike A, embedded browser control: an Electron window with a `WebContentsView` in its own session partition; through CDP, navigate, click an element by ref, type text, read URL and title (ADR-001, ADR-002)
 - [ ] 🔬 Spike B, page snapshot: accessibility-tree snapshot with numbered refs for interactive elements; measure its size on 10 real sites; target a median of 3k tokens or less (ADR-004)
 - [ ] 🔬 Spike C, local inference: (a) OpenAI-compatible client against Atomic Chat, Ollama and LM Studio with JSON-schema output; (b) node-llama-cpp in an Electron `utilityProcess`, loading a GGUF on the GPU with grammar-constrained JSON (ADR-003, ADR-005)
 - [ ] Bench skeleton: fixture sites served on localhost, and a runner that records success, steps, time and tokens per model (ADR-007)
@@ -46,7 +46,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - [ ] Executor loop with a maximum number of iterations, timeouts, and a retry when a ref has gone stale
 - [ ] Provider: OpenAI-compatible client with a configurable base URL and model, and presets for Atomic Chat, Ollama, LM Studio and llama-server
 - [ ] UI: instruction box, embedded browser, live action log (thought, action, result), Stop button
-- [ ] Highlight the target element before each action, so the user sees what is about to be clicked
+- [x] Highlight the target element before each action, so the user sees what is about to be clicked
 - [ ] Bench L1 (a single action) and L2 (several actions on one page): at least 15 tasks
 
 **Done when:** L1 ≥ 80 % and L2 ≥ 60 % with a 7–8B instruct model on reference hardware; any run stops within one second of pressing Stop.

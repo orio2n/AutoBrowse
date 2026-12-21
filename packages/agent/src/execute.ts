@@ -23,7 +23,10 @@ export async function executeAction(
         return { ok: true, message: `Clicked [${action.ref}]` };
       case 'type':
         await driver.type(action.ref, action.text, { submit: action.submit ?? false });
-        return { ok: true, message: `Typed into [${action.ref}]` };
+        return {
+          ok: true,
+          message: `Typed into [${action.ref}]${action.submit ? ' and pressed Enter' : ''}`,
+        };
       case 'select':
         await driver.select(action.ref, action.value);
         return { ok: true, message: `Selected "${action.value}" in [${action.ref}]` };

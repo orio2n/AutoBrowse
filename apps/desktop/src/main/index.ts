@@ -1,0 +1,68 @@
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { app, BaseWindow, shell, WebContentsView } from 'electron';
+import { AutomationBrowser } from './automation-browser';
+import { registerIpc } from './ipc';
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+function createWindow(): void {
+  const window = new BaseWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 960,
+    minHeight: 600,
+    title: 'AutoBrowse',
+    backgroundColor: '#f5f4f0',
+  });
+
+  // The UI covers the whole window; the automation browser sits on top of the area the UI
+  // reserves for it, and the UI reports that area's bounds over IPC.
+  const ui = new WebContentsView({
+    webPreferences: {
+      preload: join(here, '../preload/index.cjs'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  const browser = new AutomationBrowser();
+  window.contentView.addChildView(ui);
+  window.contentView.addChildView(browser.view);
+
+  const layout = () => {
+    const { width, height } = window.getContentBounds();
+    ui.setBounds({ x: 0, y: 0, width, height });
+  };
+  layout();
+  window.on('resize', layout);
+
+  registerIpc(ui.webContents, browser);
+
+  // Links in our own UI open in the user's default browser, never inside the app.
+  ui.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  ui.webContents.on('will-navigate', (event) => event.preventDefault());
+
+  const devServer = process.env.ELECTRON_RENDERER_URL;
+  if (devServer) void ui.webContents.loadURL(devServer);
+  else void ui.webContents.loadFile(join(here, '../renderer/index.html'));
+
+  window.on('closed', () => {
+    ui.webContents.close();
+    browser.contents.close();
+  });
+}
+
+void app.whenReady().then(() => {
+  createWindow();
+  app.on('activate', () => {
+    if (BaseWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
