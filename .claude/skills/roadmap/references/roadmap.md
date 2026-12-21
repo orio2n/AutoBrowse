@@ -2,7 +2,9 @@
 
 ## Why this order
 
-Risk first. The biggest unknown is whether small local models can drive a browser reliably. M0 to M2 answer that question with models the user can already run through an OpenAI-compatible server (Atomic Chat, Ollama, LM Studio), so we do not build a marketplace for an agent that does not work yet. M3 then delivers the one-click experience, and M4 makes automations cheap and durable.
+Risk first. The biggest unknown is whether small local models can drive a browser reliably. M0 to M2 answer that question, and M4 then makes automations cheap and durable.
+
+**Revised 2026-12-21:** AutoBrowse must itself be the model host, like Atomic Chat or LM Studio, not a client of them. The built-in runtime and the core of the marketplace (M3) are therefore built together with the M1 agent loop, so the first natural-language test already runs on a model downloaded inside the app. External servers stay supported as an option.
 
 Safety is not a late milestone: each milestone has a **Safety baseline** that applies to all of its items.
 
@@ -11,9 +13,9 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 | # | Milestone | Outcome | Status |
 | --- | --- | --- | --- |
 | M0 | Foundations and spikes | Monorepo, CI, and the three riskiest techniques proven | 🟡 |
-| M1 | First agent loop | One instruction, and the agent acts in the embedded browser until done | ⬜ |
+| M1 | First agent loop | One instruction, and the agent acts in the embedded browser until done | 🟡 |
 | M2 | Step-by-step plans | Goal → editable plan → executed and verified step by step | ⬜ |
-| M3 | Local models and marketplace | One-click model download and a built-in runtime, no terminal | ⬜ |
+| M3 | Local models and marketplace | One-click model download and a built-in runtime, no terminal | 🟡 |
 | M4 | Recipes | Save, replay without the model, self-heal, schedule | ⬜ |
 | M5 | Trust and reach | Secrets vault, hardened safety, external Chrome, CLI and MCP | ⬜ |
 | M6 | v1.0 release | Signed installers, auto-update, docs, translatable UI | ⬜ |
@@ -38,7 +40,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 ---
 
-## M1 — First agent loop ⬜
+## M1 — First agent loop 🟡
 
 **Goal:** prove the observe → decide → act loop with one natural-language instruction.
 
@@ -76,7 +78,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 ---
 
-## M3 — Local models and marketplace ⬜
+## M3 — Local models and marketplace 🟡
 
 **Goal:** the Atomic Chat-style experience: no terminal and no other app needed.
 
@@ -160,3 +162,4 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 - 2026-12-20: initial roadmap.
 - 2026-12-21: M0 under way. Spikes A and B done (ADR-001, 002, 004 and 007 accepted); npm workspaces replace pnpm (ADR-010); action schema v1 and target highlighting landed early from M1; spike B follow-ups added to M1.
+- 2026-12-21: priority change requested by the maintainer: the app hosts and downloads its own models. M3's built-in runtime, catalog and downloader move up and ship with the M1 agent loop.
