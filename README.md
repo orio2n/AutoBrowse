@@ -39,7 +39,7 @@ Think of [Atomic Chat](https://atomic.chat/) or LM Studio, but instead of chatti
 
 | | Today | Coming |
 | --- | --- | --- |
-| **Agent** | Natural-language goal → observe, decide, act until done; live log of every step with the model's reasoning; answers in the language of your goal | Editable step-by-step plans with pause, retry and run-from-step (M2) |
+| **Agent** | Natural-language goal → a plan of steps you can review and edit → each step carried out and checked; pause, retry, skip and run from any step; live log with the model's reasoning; answers in the language of your goal | Editing a plan while it runs, inputs and variables between steps (M2) |
 | **Browser** | Embedded Chromium in an isolated profile; target highlighting; a command console to drive pages by hand | Login handoff, your own Chrome (M2, M5) |
 | **Models** | Built-in llama.cpp runtime on GPU or CPU, loaded on the first goal; hardware detection; "Recommended for your PC"; catalog and Hugging Face search with Serve; resumable, checksum-verified downloads; opt-in cloud providers or any OpenAI-compatible server | Vision models reading screenshots (M3) |
 | **Mouse model** | Optional [Dexter-1](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) for drags, sliders and canvases the page does not describe | Download Dexter from the app |
@@ -62,7 +62,7 @@ Then:
 
 1. The **Browser** section opens with a three-step guide. Click **Download** on the recommended model (Qwen3 4B, 2.5 GB, on most PCs), or pick another in the **Models** section.
 2. Type a goal, or click one of the examples: *"What is the population of Lyon according to Wikipedia?"*
-3. Watch the steps. Press **Esc** or **Stop** at any time; risky actions wait for **Allow once**.
+3. AutoBrowse turns the goal into a short plan of steps (or pick **Review the plan first** to edit it, or **Run directly** for one-step goals), then carries out and checks each step. **Pause**, **Esc** or **Stop** at any time; risky actions wait for **Allow once**; a step that fails asks whether to retry, skip or stop, and you can reword it and run from there.
 4. Find every run in **Sessions**, and keep the ones that worked as **Automations** to run again in one click.
 
 The bar on the left switches sections (also <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>5</kbd>): **Browser**, **Models**, **Sessions**, **Automations** and **Settings** (theme, secrets, version).
@@ -179,7 +179,7 @@ More tasks and repeated runs per task are on the [roadmap](.claude/skills/roadma
 | --- | --- | --- | --- |
 | M0 | Foundations and spikes | Monorepo, CI, and the riskiest techniques proven | 🟡 |
 | M1 | First agent loop | One instruction, and the agent acts in the embedded browser until done | 🟡 |
-| M2 | Step-by-step plans | Goal → editable plan → executed and verified step by step | ⬜ |
+| M2 | Step-by-step plans | Goal → editable plan → executed and verified step by step | 🟡 |
 | M3 | Local models and marketplace | One-click model download and a built-in runtime, no terminal | 🟡 |
 | M4 | Recipes | Save, replay without the model, self-heal, schedule | ⬜ |
 | M5 | Trust and reach | Secrets vault, hardened safety, external Chrome, CLI and MCP | ⬜ |

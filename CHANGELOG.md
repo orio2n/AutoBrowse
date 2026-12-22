@@ -12,6 +12,8 @@ All notable changes to AutoBrowse are listed here. The format follows [Keep a Ch
 - **Built-in model runtime:** GGUF models run through llama.cpp (node-llama-cpp) with automatic GPU selection; when VRAM is short, fewer layers stay on the GPU instead of shrinking the context below one page.
 - **Model marketplace:** hardware detection, a curated catalog with a "Recommended for your PC" pick, Hugging Face search, and resumable, checksum-verified downloads; local OpenAI-compatible servers (Ollama, LM Studio, Atomic Chat, llama-server) are detected too.
 - **Mouse model (optional):** Dexter-1 0.8B by Steelman Labs takes `gesture` instructions for drags, sliders and canvases, inside the embedded browser only, with every press checked by the same gates as a click.
+- **Plans:** a goal becomes a short plan of steps, each with what the page should show when it is done, and the sites it may visit. Choose **Plan, then run**, **Review the plan first** (edit, reorder, add or delete steps and sites) or **Run directly**. Each step runs on its own and is checked; a failed step asks **Retry**, **Skip** or **Stop**; **Pause** holds the run before its next action, and any step can be run again after rewording it. Sessions keep the plan and how each step ended.
+- **Long pages:** the page snapshot keeps what is on screen when a page is too long for it, so scrolling shows the model new content.
 - **Cookie banners refused automatically:** before each step, the browser presses the refuse button of a consent prompt (Instagram, Google, YouTube, Amazon, Reddit, OneTrust, Didomi, Cookiebot, Usercentrics…) and the step log says what it clicked. Clicking "Accept all" asks first; a goal that asks to accept cookies turns this off.
 - **Secrets vault:** Settings → Secrets keeps passwords encrypted with the system's key store. A goal names one as `{{secret:name}}`: the model only sees the placeholder, the value is typed only on the secret's site, and any page that shows it is masked in prompts, the step log and Sessions.
 - **Cloud providers and other servers (opt-in):** OpenAI, Anthropic, Google Gemini, Mistral, Groq, OpenRouter or any OpenAI-compatible address, with your key stored encrypted; each run says where its tokens went.
@@ -22,7 +24,7 @@ All notable changes to AutoBrowse are listed here. The format follows [Keep a Ch
 - **Sessions:** every goal you ran, with its steps, result, model and tokens; search, run again, save as automation, delete.
 - **Automations:** saved goals with an optional start page; create, edit, rename, run and delete.
 - **Getting started guide** in the Browser section, with the recommended model one click away and example goals.
-- **Bench:** local fixture sites and tasks at levels L1, L2, L3 (mouse work), L4 (cookie banners) and L5 (prompt injection), for scripted reference runs and model runs.
+- **Bench:** local fixture sites and tasks at levels L1 to L5 (one action, several actions, mouse work, cookie banners, safety), for scripted reference runs and model runs; `--repeat N` measures a success rate and `--plan` runs tasks through plans.
 
 ### Fixed
 

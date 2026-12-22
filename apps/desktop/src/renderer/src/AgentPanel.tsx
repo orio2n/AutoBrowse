@@ -3,6 +3,16 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { AgentEventView, AgentRequest, DexterView, ModelsState } from '../../shared/ipc';
 import { api } from './api';
 import { formatBytes } from './format';
+import { PlanCard, type PlanDraft } from './PlanCard';
+
+/** How Run works: plan then run, plan and let the user review it, or run the goal directly. */
+type RunMode = 'plan' | 'review' | 'direct';
+const RUN_MODES: { id: RunMode; label: string; hint: string }[] = [
+  { id: 'plan', label: 'Plan, then run', hint: 'The goal becomes steps you can watch and fix' },
+  { id: 'review', label: 'Review the plan first', hint: 'Edit the steps before they run' },
+  { id: 'direct', label: 'Run directly', hint: 'No plan: fastest for one-step goals' },
+];
+const MODE_KEY = 'autobrowse.run-mode';
 
 const GATE_TITLES: Record<Gate['kind'], string> = {
   submit: 'This may submit a form',
@@ -42,11 +52,14 @@ type Entry =
       at: number;
       sessionId: string;
       sentTo?: string;
+      /** The plan's step instructions, to label the actions of each step. */
+      plan?: string[];
     }
   | {
       key: string;
       kind: 'step';
       step: number;
+      planStep?: number;
       thought?: string;
       action?: string;
       ok?: boolean;
@@ -88,13 +101,23 @@ function reduce(entries: Entry[], event: AgentEventView): Entry[] {
           at: Date.now(),
           sessionId: event.sessionId,
           ...(event.sentTo ? { sentTo: event.sentTo } : {}),
+          ...(event.plan ? { plan: event.plan.steps.map((step) => step.instruction) } : {}),
         },
       ];
     case 'thinking':
       return [
         ...entries,
-        { key: `${runKey(entries)}-${event.step}`, kind: 'step', step: event.step, thinking: true },
+        {
+          key: `${runKey(entries)}-${event.step}`,
+          kind: 'step',
+          step: event.step,
+          thinking: true,
+          ...(event.planStep !== undefined ? { planStep: event.planStep } : {}),
+        },
       ];
+    case 'plan-step':
+    case 'paused':
+      return entries;
     case 'decision':
       return updateStep(event.step, {
         thought: event.thought,
@@ -162,6 +185,14 @@ export function AgentPanel({
   const [running, setRunning] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [dexter, setDexter] = useState<DexterView | null>(null);
+  const [mode, setMode] = useState<RunMode>(
+    () => (localStorage.getItem(MODE_KEY) as RunMode | null) ?? 'plan',
+  );
+  const [plan, setPlan] = useState<PlanDraft | null>(null);
+  const [planGoal, setPlanGoal] = useState('');
+  const [planning, setPlanning] = useState(false);
+  const [planError, setPlanError] = useState('');
+  const [paused, setPaused] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const goalBox = useRef<HTMLTextAreaElement>(null);
 
@@ -185,8 +216,45 @@ export function AgentPanel({
     () =>
       api.onAgentEvent((event) => {
         setEntries((current) => reduce(current, event));
-        if (event.type === 'started') setRunning(true);
-        if (event.type === 'finished') setRunning(false);
+        if (event.type === 'started') {
+          setRunning(true);
+          // A plan started from elsewhere (an automation): show it.
+          if (event.plan) {
+            const started = event.plan;
+            setPlan(
+              (current) =>
+                current ?? {
+                  steps: started.steps.map((s) => ({ ...s, status: 'pending' })),
+                  domains: started.domains,
+                },
+            );
+          }
+        }
+        if (event.type === 'plan-step') {
+          setPlan((current) =>
+            current
+              ? {
+                  ...current,
+                  steps: current.steps.map((s, i) =>
+                    i === event.index
+                      ? {
+                          ...s,
+                          status: event.status,
+                          ...(event.status === 'done' && event.message
+                            ? { result: event.message }
+                            : {}),
+                        }
+                      : s,
+                  ),
+                }
+              : current,
+          );
+        }
+        if (event.type === 'paused') setPaused(event.paused);
+        if (event.type === 'finished') {
+          setRunning(false);
+          setPaused(false);
+        }
       }),
     [],
   );
@@ -200,15 +268,73 @@ export function AgentPanel({
   const ready = active?.status === 'ready' || active?.status === 'idle';
   const hands = dexter?.status === 'ready';
 
-  const run = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!goal.trim() || running) return;
+  const chooseMode = (next: RunMode) => {
+    setMode(next);
+    localStorage.setItem(MODE_KEY, next);
+  };
+
+  /** Run the plan from `fromStep`; earlier steps keep their status and results. */
+  const startPlan = async (draft: PlanDraft, forGoal: string, fromStep = 0) => {
+    const reset: PlanDraft = {
+      ...draft,
+      steps: draft.steps.map((s, i) =>
+        i < fromStep ? s : { instruction: s.instruction, expect: s.expect, status: 'pending' },
+      ),
+    };
+    setPlan(reset);
     setRunning(true);
     try {
-      await api.runGoal(goal);
+      await api.runGoal(forGoal, {
+        plan: {
+          goal: forGoal,
+          steps: reset.steps.map((s) => ({ instruction: s.instruction, expect: s.expect })),
+          domains: reset.domains,
+        },
+        ...(fromStep > 0
+          ? {
+              fromStep,
+              earlierResults: reset.steps.slice(0, fromStep).map((s) => s.result ?? null),
+            }
+          : {}),
+      });
     } finally {
       setRunning(false);
     }
+  };
+
+  const run = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!goal.trim() || running || planning) return;
+    setPlanError('');
+    if (mode === 'direct') {
+      setPlan(null);
+      setRunning(true);
+      try {
+        await api.runGoal(goal);
+      } finally {
+        setRunning(false);
+      }
+      return;
+    }
+    setPlanning(true);
+    let made: PlanDraft;
+    try {
+      const result = await api.planGoal(goal);
+      made = {
+        steps: result.steps.map((s) => ({ ...s, status: 'pending' })),
+        domains: result.domains,
+      };
+    } catch (e) {
+      setPlanError(
+        String(e).replace(/^Error: (Error invoking remote method '[^']+': )?(Error: )?/, ''),
+      );
+      return;
+    } finally {
+      setPlanning(false);
+    }
+    setPlanGoal(goal);
+    setPlan(made);
+    if (mode === 'plan') await startPlan(made, goal);
   };
 
   return (
@@ -281,8 +407,8 @@ export function AgentPanel({
               Stop
             </button>
           ) : (
-            <button type="submit" disabled={!ready || !goal.trim()}>
-              Run
+            <button type="submit" disabled={!ready || !goal.trim() || planning}>
+              {planning ? 'Planning…' : mode === 'review' ? 'Plan' : 'Run'}
             </button>
           )}
           <span className="hint">
@@ -293,6 +419,22 @@ export function AgentPanel({
                 : 'Choose a model to start.'}
           </span>
         </div>
+        <div className="run-modes" role="radiogroup" aria-label="How to run">
+          {RUN_MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={mode === m.id}
+              className={mode === m.id ? 'segment small selected' : 'segment small'}
+              title={m.hint}
+              onClick={() => chooseMode(m.id)}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        {planError && <p className="error-text">Could not plan this goal: {planError}</p>}
         {entries.length === 0 && (
           <div className="examples" aria-label="Example goals">
             <span className="hint">Try:</span>
@@ -313,9 +455,20 @@ export function AgentPanel({
         )}
       </form>
 
+      {plan && (
+        <PlanCard
+          plan={plan}
+          running={running}
+          paused={paused}
+          onChange={setPlan}
+          onStart={(fromStep) => void startPlan(plan, planGoal || goal, fromStep)}
+          onDiscard={() => setPlan(null)}
+        />
+      )}
+
       <div className="card grow">
         <div className="row">
-          <span className="label">Steps</span>
+          <span className="label">Actions</span>
           {entries.length > 0 && !running && (
             <button type="button" className="small" onClick={() => setEntries([])}>
               Clear
@@ -325,15 +478,44 @@ export function AgentPanel({
         <div className="log">
           {entries.length === 0 && (
             <p className="hint">
-              Each step the agent takes appears here, with what it saw and why it acted.
+              Each action the agent takes appears here, with what it saw and why it acted.
             </p>
           )}
-          {entries.map((entry) => (
-            <EntryView key={entry.key} entry={entry} onOpenAutomations={onOpenAutomations} />
-          ))}
+          {entries
+            .map((entry, i) => <PlanDivider key={`d-${entry.key}`} entries={entries} index={i} />)
+            .flatMap((divider, i) => [
+              divider,
+              <EntryView
+                key={entries[i]!.key}
+                entry={entries[i]!}
+                onOpenAutomations={onOpenAutomations}
+              />,
+            ])}
           <div ref={end} />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** "Step 2 · Search for Lyon" above the first action of each plan step. */
+function PlanDivider({ entries, index }: { entries: Entry[]; index: number }) {
+  const entry = entries[index]!;
+  if (entry.kind !== 'step' || entry.planStep === undefined) return null;
+  const previous = entries
+    .slice(0, index)
+    .reverse()
+    .find((e) => e.kind === 'step' || e.kind === 'start');
+  if (previous?.kind === 'step' && previous.planStep === entry.planStep) return null;
+  const start = entries
+    .slice(0, index)
+    .reverse()
+    .find((e) => e.kind === 'start');
+  const instruction = start?.kind === 'start' ? start.plan?.[entry.planStep] : undefined;
+  return (
+    <div className="plan-divider">
+      Step {entry.planStep + 1}
+      {instruction ? ` · ${instruction}` : ''}
     </div>
   );
 }
@@ -393,6 +575,36 @@ function EntryView({ entry, onOpenAutomations }: { entry: Entry; onOpenAutomatio
           </div>
         );
       }
+      if (request.kind === 'step-failed') {
+        return (
+          <div className="entry confirm" role="alertdialog" aria-label="A step failed">
+            <strong>Step {request.index + 1} did not work</strong>
+            <div>{request.message}</div>
+            <div className="hint">
+              Try it again, skip it, or stop and edit the step in the plan.
+            </div>
+            <div className="row">
+              <button type="button" onClick={() => api.answerAgent(request.id, 'retry')}>
+                Retry
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => api.answerAgent(request.id, 'skip')}
+              >
+                Skip
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => api.answerAgent(request.id, 'stop')}
+              >
+                Stop
+              </button>
+            </div>
+          </div>
+        );
+      }
       return (
         <form
           className="entry confirm"
@@ -421,7 +633,7 @@ function EntryView({ entry, onOpenAutomations }: { entry: Entry; onOpenAutomatio
       return (
         <div className={`entry end ${entry.status === 'done' ? 'ok' : 'error'}`}>
           <strong>
-            {STATUS_TEXT[entry.status]} · {entry.steps} step{entry.steps === 1 ? '' : 's'} ·{' '}
+            {STATUS_TEXT[entry.status]} · {entry.steps} action{entry.steps === 1 ? '' : 's'} ·{' '}
             {entry.seconds.toFixed(1)} s
           </strong>
           <span>{entry.message}</span>

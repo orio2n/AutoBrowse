@@ -1,4 +1,12 @@
-import type { Action, AgentEvent, Gate, RunStatus } from '@autobrowse/agent';
+import type {
+  Action,
+  AgentEvent,
+  Gate,
+  Plan,
+  RunStatus,
+  StepDecision,
+  StepStatus,
+} from '@autobrowse/agent';
 import type { CloudProviderId } from '@autobrowse/inference';
 
 /** IPC contract between the main process and the UI renderer. */
@@ -49,6 +57,8 @@ export const IPC = {
   secretsDelete: 'secrets:delete',
   secretsChanged: 'secrets:changed',
   runGoal: 'agent:run',
+  planGoal: 'agent:plan',
+  pauseGoal: 'agent:pause',
   stopGoal: 'agent:stop',
   answerAgent: 'agent:answer',
   agentEvent: 'agent:event',
@@ -271,6 +281,16 @@ export interface SessionStepView {
   outcome?: string;
   /** What the browser did by itself before the step, such as refusing cookies. */
   notes?: string[];
+  /** The plan step (0-based) this action belonged to, when the run followed a plan. */
+  planStep?: number;
+}
+
+/** A plan step as kept in a session: what it said, how it ended and what it found. */
+export interface SessionPlanStepView {
+  instruction: string;
+  expect: string;
+  status: StepStatus;
+  result?: string;
 }
 
 /** A goal the agent ran: when, with which model, how it ended, and every step. */
@@ -289,15 +309,27 @@ export interface SessionView {
   message?: string;
   steps: SessionStepView[];
   tokens: number;
+  /** The plan the run followed, with how each step ended. */
+  plan?: { steps: SessionPlanStepView[]; domains: string[] };
 }
 
-export type SessionSummaryView = Omit<SessionView, 'steps'> & { stepCount: number };
+export type SessionSummaryView = Omit<SessionView, 'steps' | 'plan'> & {
+  stepCount: number;
+  planSteps?: number;
+};
 
 /** What the user edits: a saved goal, optionally starting from a given page. */
 export interface AutomationInput {
   name: string;
   goal: string;
   startUrl?: string;
+  /** The plan it runs, saved from a run that worked; without one, it runs like a new goal. */
+  plan?: AutomationPlan;
+}
+
+export interface AutomationPlan {
+  steps: { instruction: string; expect: string }[];
+  domains: string[];
 }
 
 export interface AutomationView extends AutomationInput {
@@ -313,17 +345,38 @@ export interface AutomationView extends AutomationInput {
 export interface RunGoalOptions {
   startUrl?: string;
   automationId?: string;
+  /** Run this plan step by step instead of the goal in one go. */
+  plan?: Plan;
+  /** With a plan: start from this step (0-based), the earlier ones counting as done. */
+  fromStep?: number;
+  /** With `fromStep`: what the earlier steps found, for the later ones. */
+  earlierResults?: (string | null)[];
 }
 
 // ── agent ──────────────────────────────────────────────────────────────────
 
 export type AgentRequest =
   | { id: number; kind: 'confirm'; gate: Gate; description: string; action: Action }
-  | { id: number; kind: 'ask'; question: string };
+  | { id: number; kind: 'ask'; question: string }
+  /** A plan step failed: the answer is a `StepDecision`. */
+  | { id: number; kind: 'step-failed'; index: number; message: string };
+
+export type { Plan, StepDecision, StepStatus };
 
 export type AgentEventView =
-  | AgentEvent
-  | { type: 'started'; goal: string; model: string; sessionId: string; sentTo?: string }
+  /** `planStep`: the plan step (0-based) an event belongs to, when running a plan. */
+  | (AgentEvent & { planStep?: number })
+  | { type: 'plan-step'; index: number; status: StepStatus; message?: string }
+  | {
+      type: 'started';
+      goal: string;
+      model: string;
+      sessionId: string;
+      sentTo?: string;
+      plan?: Plan;
+      fromStep?: number;
+    }
+  | { type: 'paused'; paused: boolean }
   | { type: 'request'; request: AgentRequest }
   | { type: 'request-closed'; id: number };
 
@@ -379,15 +432,26 @@ export interface AutoBrowseApi {
   onSessionsChanged(listener: (sessions: SessionSummaryView[]) => void): () => void;
 
   automations(): Promise<AutomationView[]>;
-  /** Create (no id) or update an automation; `fromSessionId` saves a past run's goal. */
+  /**
+   * Create (no id) or update an automation; `fromSessionId` saves a past run's goal and plan;
+   * `removePlan` drops the saved plan.
+   */
   saveAutomation(
-    input: AutomationInput & { id?: string; fromSessionId?: string },
+    input: Omit<AutomationInput, 'plan'> & {
+      id?: string;
+      fromSessionId?: string;
+      removePlan?: boolean;
+    },
   ): Promise<AutomationView>;
   deleteAutomation(id: string): Promise<void>;
   runAutomation(id: string): Promise<void>;
   onAutomationsChanged(listener: (automations: AutomationView[]) => void): () => void;
 
   runGoal(goal: string, options?: RunGoalOptions): Promise<void>;
+  /** Ask the model for a plan of the goal; rejects with a readable error. */
+  planGoal(goal: string): Promise<Plan>;
+  /** Pause (true) or resume (false) the run between two actions. */
+  pauseGoal(paused: boolean): void;
   stopGoal(): void;
   answerAgent(id: number, value: boolean | string | null): void;
   onAgentEvent(listener: (event: AgentEventView) => void): () => void;

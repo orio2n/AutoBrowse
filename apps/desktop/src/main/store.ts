@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { Plan, StepStatus } from '@autobrowse/agent';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type {
@@ -44,8 +45,12 @@ class Listeners<T> {
 }
 
 export function summarize(session: SessionView): SessionSummaryView {
-  const { steps, ...rest } = session;
-  return { ...rest, stepCount: steps.length };
+  const { steps, plan, ...rest } = session;
+  return {
+    ...rest,
+    stepCount: steps.length,
+    ...(plan ? { planSteps: plan.steps.length } : {}),
+  };
 }
 
 export class SessionStore {
@@ -81,6 +86,7 @@ export class SessionStore {
     model: string;
     startUrl?: string;
     automationId?: string;
+    plan?: Plan;
   }): SessionView {
     const session: SessionView = {
       id: randomUUID(),
@@ -88,6 +94,14 @@ export class SessionStore {
       model: input.model,
       ...(input.startUrl ? { startUrl: input.startUrl } : {}),
       ...(input.automationId ? { automationId: input.automationId } : {}),
+      ...(input.plan
+        ? {
+            plan: {
+              steps: input.plan.steps.map((step) => ({ ...step, status: 'pending' as const })),
+              domains: input.plan.domains,
+            },
+          }
+        : {}),
       startedAt: new Date().toISOString(),
       status: 'running',
       steps: [],
@@ -104,6 +118,15 @@ export class SessionStore {
     const existing = session.steps.find((s) => s.step === step);
     if (existing) Object.assign(existing, patch);
     else session.steps.push({ step, ...patch });
+    this.changed(false);
+  }
+
+  /** Record how a plan step ended, and what it found. */
+  updatePlanStep(id: string, index: number, patch: { status: StepStatus; result?: string }): void {
+    const step = this.get(id)?.plan?.steps[index];
+    if (!step) return;
+    step.status = patch.status;
+    if (patch.result !== undefined) step.result = patch.result;
     this.changed(false);
   }
 
@@ -181,7 +204,13 @@ export class AutomationStore {
   }
 
   /** Create (no id) or update an automation. */
-  save(input: AutomationInput & { id?: string; fromSessionId?: string }): AutomationView {
+  /**
+   * Create or update an automation. On update, `removePlan` drops the saved plan; otherwise the
+   * plan is kept unless a new one is given.
+   */
+  save(
+    input: AutomationInput & { id?: string; fromSessionId?: string; removePlan?: boolean },
+  ): AutomationView {
     const now = new Date().toISOString();
     const existing = input.id ? this.get(input.id) : undefined;
     if (existing) {
@@ -189,6 +218,8 @@ export class AutomationStore {
       existing.goal = input.goal;
       if (input.startUrl) existing.startUrl = input.startUrl;
       else delete existing.startUrl;
+      if (input.plan) existing.plan = input.plan;
+      else if (input.removePlan) delete existing.plan;
       existing.updatedAt = now;
       this.changed();
       return existing;
@@ -198,6 +229,7 @@ export class AutomationStore {
       name: input.name,
       goal: input.goal,
       ...(input.startUrl ? { startUrl: input.startUrl } : {}),
+      ...(input.plan ? { plan: input.plan } : {}),
       ...(input.fromSessionId ? { fromSessionId: input.fromSessionId } : {}),
       createdAt: now,
       updatedAt: now,

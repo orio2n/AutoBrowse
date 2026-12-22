@@ -75,6 +75,20 @@ describe('AutomationStore', () => {
     expect(new AutomationStore(file).list()).toEqual([]);
   });
 
+  it('keeps a saved plan through edits until asked to forget it', () => {
+    const file = join(fresh(), 'automations.json');
+    const store = new AutomationStore(file);
+    const plan = {
+      steps: [{ instruction: 'Open the shop', expect: 'The home page is shown' }],
+      domains: ['shop.test'],
+    };
+    const created = store.save({ name: 'Shop', goal: 'Open the shop', plan });
+    store.save({ id: created.id, name: 'Shop 2', goal: 'Open the shop' });
+    expect(new AutomationStore(file).get(created.id)?.plan).toEqual(plan);
+    store.save({ id: created.id, name: 'Shop 2', goal: 'Open the shop', removePlan: true });
+    expect(new AutomationStore(file).get(created.id)?.plan).toBeUndefined();
+  });
+
   it('names an automation after the first words of its goal', () => {
     expect(nameFromGoal('Find the cheapest keyboard')).toBe('Find the cheapest keyboard');
     expect(nameFromGoal('Open the shop, find the cheapest keyboard and add it to the cart')).toBe(

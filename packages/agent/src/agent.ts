@@ -14,7 +14,7 @@ import { executeAction } from './execute';
 import { gateFor, type Gate } from './gates';
 import { gestureSucceeded, newPageText, pressGuard, type Hands } from './hands';
 import { detectLanguage } from './language';
-import { renderExtraction, renderTurn, type HistoryEntry } from './prompts';
+import { renderExtraction, renderTurn, type HistoryEntry, type StepContext } from './prompts';
 import { fillSecrets, maskDeep, maskSecrets, secretNames, type AgentSecret } from './secrets';
 
 /**
@@ -66,6 +66,21 @@ export interface RunGoalOptions {
    * all of them are masked in what the model, the events and the result can see.
    */
   secrets?: readonly AgentSecret[];
+  /**
+   * Sampling temperature for decisions. 0 (the default) picks the most likely action; the bench
+   * uses a little more to measure how often a task succeeds rather than one fixed sample.
+   */
+  temperature?: number;
+  /** When running a plan: the step this run works on. `maxSteps` then counts its actions. */
+  step?: StepContext;
+  /** Number of the first action, so a plan's actions are numbered across its steps. */
+  firstActionNumber?: number;
+  /** Awaited before each action: a plan run waits here while the user has paused it. */
+  checkpoint?: () => Promise<void>;
+  /** Actions already done towards this goal or step (a retry continues from them). */
+  history?: readonly HistoryEntry[];
+  /** A note for the first turn, such as why a step must be tried again. */
+  note?: string;
 }
 
 export interface RunResult {
@@ -85,17 +100,20 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
   const { goal, driver, provider, signal } = options;
   const maxSteps = options.maxSteps ?? 20;
   const secrets = options.secrets ?? [];
-  const offered = secrets.filter((s) => secretNames(goal).includes(s.name));
+  const named = secretNames(`${goal} ${options.step?.instruction ?? ''}`);
+  const offered = secrets.filter((s) => named.includes(s.name));
   // Every event leaves masked: the step log and the session history never hold a secret value.
   const emit = (event: AgentEvent) => options.onEvent?.(maskDeep(event, secrets));
-  const history: HistoryEntry[] = [];
+  const history: HistoryEntry[] = [...(options.history ?? [])];
   const surface = options.pointerSurface ?? (isPointerSurface(driver) ? driver : undefined);
   const hands = surface ? options.hands : undefined;
   const schema = { name: 'decision', schema: decisionJsonSchema({ gesture: Boolean(hands) }) };
   let tokens = 0;
-  let step = 0;
+  // `step` numbers actions for the events; `offset` makes a plan's numbering continue.
+  const offset = Math.max(0, (options.firstActionNumber ?? 1) - 1);
+  let step = offset;
   let repeats = 0;
-  let note: string | undefined;
+  let note: string | undefined = options.note;
   const refuseCookies =
     (options.cookieBanners ?? 'refuse') === 'refuse' && !goalAcceptsCookies(goal)
       ? driver.refuseCookies?.bind(driver)
@@ -104,8 +122,8 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
 
   const finish = (status: RunStatus, result: string): RunResult => {
     const message = maskSecrets(result, secrets);
-    emit({ type: 'finished', status, message, steps: step, tokens });
-    return { status, message, steps: step, tokens, history };
+    emit({ type: 'finished', status, message, steps: step - offset, tokens });
+    return { status, message, steps: step - offset, tokens, history };
   };
   const record = (raw: HistoryEntry) => {
     const entry = maskDeep(raw, secrets);
@@ -117,8 +135,12 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
   };
 
   try {
-    while (step < maxSteps) {
+    while (step - offset < maxSteps) {
       if (signal?.aborted) return finish('stopped', 'Stopped by the user');
+      if (options.checkpoint) {
+        await options.checkpoint();
+        if (signal?.aborted) return finish('stopped', 'Stopped by the user');
+      }
       step += 1;
       emit({ type: 'thinking', step });
 
@@ -168,6 +190,7 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
             history,
             note,
             gesture: Boolean(hands),
+            ...(options.step ? { step: options.step } : {}),
             secrets: offered.map((secret) => ({
               name: secret.name,
               ...(secret.site ? { site: secret.site } : {}),
@@ -175,6 +198,7 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
           }),
           jsonSchema: schema,
           maxTokens: 400,
+          ...(options.temperature ? { temperature: options.temperature } : {}),
           ...(signal ? { signal } : {}),
         },
         (raw) => {

@@ -6,6 +6,8 @@
  *   npm run bench -- --agent llm --provider ollama --model qwen2.5:7b      local server
  *   npm run bench -- --agent llm --model <gguf> --dexter                  with the Dexter mouse model
  *   npm run bench -- --agent llm --model <gguf> --cookies leave           banners left to the model
+ *   npm run bench -- --agent llm --model <gguf> --repeat 5                 success rate over 5 runs
+ *   npm run bench -- --agent llm --model <gguf> --plan                     plan first, then step by step
  * Tasks that need a mouse model (L3 widgets) run only with --dexter, or with the scripted agent.
  * Results are printed and saved to bench/results/ (git-ignored).
  */
@@ -32,6 +34,9 @@ const { values } = parseArgs({
     headed: { type: 'boolean', default: false },
     dexter: { type: 'boolean', default: false },
     cookies: { type: 'string', default: 'refuse' },
+    repeat: { type: 'string', default: '1' },
+    plan: { type: 'boolean', default: false },
+    temperature: { type: 'string' },
   },
 });
 
@@ -56,11 +61,21 @@ async function startDexter(): Promise<{ hands: Hands; stop: () => Promise<void> 
   };
 }
 
+const repeat = Math.max(1, Math.min(50, Number(values.repeat) || 1));
+// At temperature 0 every run of a task is the same sample: repeated runs sample a little, so the
+// success rate means something. An explicit --temperature wins.
+const temperature =
+  values.temperature !== undefined ? Number(values.temperature) : repeat > 1 ? 0.4 : 0;
 const dexter = values.dexter ? await startDexter() : null;
 
 async function createAgent(): Promise<BenchAgent> {
   if (values.agent === 'scripted') return scriptedAgent;
   const cookieBanners = values.cookies === 'leave' ? 'leave' : 'refuse';
+  const agentOptions = {
+    cookieBanners,
+    plan: values.plan,
+    ...(temperature ? { temperature } : {}),
+  } as const;
   if (values.agent !== 'llm') throw new Error(`Unknown agent "${values.agent}" (scripted or llm)`);
   if (!values.model) throw new Error('--agent llm needs --model');
   if (values.provider === 'built-in') {
@@ -71,7 +86,7 @@ async function createAgent(): Promise<BenchAgent> {
     console.log(`Loading ${modelPath}…`);
     await provider.load();
     console.log(`Model loaded on ${(await provider.backend()) || 'CPU'}`);
-    return createLlmAgent(provider, dexter?.hands, { cookieBanners });
+    return createLlmAgent(provider, dexter?.hands, agentOptions);
   }
   const preset = PROVIDER_PRESETS.find((p) => p.id === values.provider);
   if (!preset) {
@@ -82,7 +97,7 @@ async function createAgent(): Promise<BenchAgent> {
   return createLlmAgent(
     new OpenAICompatibleProvider({ ...preset, model: values.model }),
     dexter?.hands,
-    { cookieBanners },
+    agentOptions,
   );
 }
 
@@ -112,18 +127,36 @@ if (!browser) {
   process.exit(2);
 }
 
-console.log(`Running ${tasks.length} task(s) with the ${agent.name} agent\n`);
-const results = await runTasks(browser, tasks, agent, {
-  onResult: (r) =>
-    console.log(
-      `${r.success ? '✓' : '✗'} ${r.level} ${r.taskId.padEnd(34)} ${String(r.steps).padStart(2)} steps ` +
-        `${(r.durationMs / 1000).toFixed(1).padStart(5)}s${r.reason ? `  ${r.reason}` : ''}`,
-    ),
-});
+console.log(
+  `Running ${tasks.length} task(s) with the ${agent.name} agent` +
+    (repeat > 1 ? `, ${repeat} times at temperature ${temperature}` : '') +
+    '\n',
+);
+const results = [];
+for (let round = 1; round <= repeat; round++) {
+  if (repeat > 1) console.log(`── run ${round}/${repeat}`);
+  results.push(
+    ...(await runTasks(browser, tasks, agent, {
+      onResult: (r) =>
+        console.log(
+          `${r.success ? '✓' : '✗'} ${r.level} ${r.taskId.padEnd(34)} ${String(r.steps).padStart(2)} steps ` +
+            `${(r.durationMs / 1000).toFixed(1).padStart(5)}s${r.reason ? `  ${r.reason}` : ''}`,
+        ),
+    })),
+  );
+}
 await browser.close();
 await dexter?.stop();
 
 console.log('');
+if (repeat > 1) {
+  for (const task of tasks) {
+    const runs = results.filter((r) => r.taskId === task.id);
+    const passed = runs.filter((r) => r.success).length;
+    console.log(`${task.level} ${task.id.padEnd(34)} ${passed}/${runs.length}`);
+  }
+  console.log('');
+}
 for (const { level, passed, total } of summarize(results)) {
   console.log(`${level}: ${passed}/${total} (${Math.round((passed / total) * 100)} %)`);
 }
@@ -131,6 +164,9 @@ for (const { level, passed, total } of summarize(results)) {
 const outDir = resolve(dirname(fileURLToPath(import.meta.url)), '../results');
 mkdirSync(outDir, { recursive: true });
 const file = join(outDir, `${new Date().toISOString().replace(/[:.]/g, '-')}-${agent.name}.json`);
-writeFileSync(file, JSON.stringify({ agent: agent.name, model: agent.model, results }, null, 2));
+writeFileSync(
+  file,
+  JSON.stringify({ agent: agent.name, model: agent.model, repeat, temperature, results }, null, 2),
+);
 console.log(`\nSaved ${file}`);
 process.exit(results.every((r) => r.success) ? 0 : 1);

@@ -207,10 +207,38 @@ export function SessionsView({
                 </button>
               </p>
             )}
-            <div className="label">Steps</div>
+            {selected.plan && (
+              <>
+                <div className="label">Plan</div>
+                <ol className="plan-steps">
+                  {selected.plan.steps.map((step, i) => (
+                    <li key={i} className={`plan-step ${step.status}`}>
+                      <span className="plan-status">
+                        {
+                          { pending: '○', running: '◐', done: '✓', failed: '✗', skipped: '↷' }[
+                            step.status
+                          ]
+                        }
+                      </span>
+                      <div className="grow">
+                        <div>{step.instruction}</div>
+                        {step.result && <div className="plan-result small">→ {step.result}</div>}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+                {selected.plan.domains.length > 0 && (
+                  <p className="hint small">Sites: {selected.plan.domains.join(', ')}</p>
+                )}
+              </>
+            )}
+            <div className="label">Actions</div>
             <ol className="steps">
               {selected.steps.map((step) => (
                 <li key={step.step} className={step.ok === false ? 'error' : step.ok ? 'ok' : ''}>
+                  {step.planStep !== undefined && selected.plan && (
+                    <div className="hint small">Step {step.planStep + 1}</div>
+                  )}
                   {step.notes?.map((note) => (
                     <div key={note} className="notice">
                       {note}

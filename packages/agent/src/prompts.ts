@@ -44,6 +44,15 @@ export interface HistoryEntry {
   message: string;
 }
 
+/** Where a run stands in its plan, for a step-scoped turn. */
+export interface StepContext {
+  number: number;
+  total: number;
+  instruction: string;
+  expect: string;
+  earlier: readonly { instruction: string; result: string }[];
+}
+
 export function renderTurn(input: {
   goal: string;
   page: string;
@@ -57,6 +66,8 @@ export function renderTurn(input: {
   gesture?: boolean;
   /** Secrets the goal names: the model sees their placeholders, never their values. */
   secrets?: readonly { name: string; site?: string }[];
+  /** When running a plan: the step to work on, and what the earlier steps did. */
+  step?: StepContext;
 }): ChatMessage[] {
   const recent = input.history.slice(-10);
   const offset = input.history.length - recent.length;
@@ -75,6 +86,22 @@ export function renderTurn(input: {
       ? ` Write "progress", "thought" and the action in English, but the text of done, fail and ask_user in ${language}.`
       : '';
   const secrets = input.secrets ?? [];
+  const step = input.step;
+  const planLines = step
+    ? [
+        '',
+        `Plan: you are on step ${step.number} of ${step.total}.`,
+        ...(step.earlier.length > 0
+          ? [
+              'Steps already done:',
+              ...step.earlier.map((e, i) => `${i + 1}. ${e.instruction} → ${e.result}`),
+            ]
+          : []),
+        `Current step: ${step.instruction}`,
+        ...(step.expect ? [`This step is done when: ${step.expect}`] : []),
+        'Work only on the current step, and reply done as soon as it is complete.',
+      ]
+    : [];
   const user = [
     `Goal: ${input.goal}`,
     ...(secrets.length > 0
@@ -86,8 +113,9 @@ export function renderTurn(input: {
             )}. To type one, put its placeholder, exactly as written, in the text of type.`,
         ]
       : []),
+    ...planLines,
     '',
-    'Done so far:',
+    step ? 'Done so far in this step:' : 'Done so far:',
     done,
     '',
     ...(input.location ? [`You are now on: ${input.location}`] : []),
@@ -107,9 +135,13 @@ export function renderTurn(input: {
     '</page>',
     ...(input.note ? ['', `Note: ${input.note}`] : []),
     '',
-    (recent.length > 0
-      ? 'First check: did the actions above already achieve the whole goal? If yes, reply done. Otherwise reply with the next action as JSON.'
-      : 'Reply with the next action as JSON.') + answerIn,
+    (step
+      ? recent.length > 0
+        ? 'First check: did the actions above already complete the current step? If yes, reply done, with what you did or the information the step asked for in result. Otherwise reply with the next action for this step as JSON.'
+        : 'Reply with the next action for the current step as JSON.'
+      : recent.length > 0
+        ? 'First check: did the actions above already achieve the whole goal? If yes, reply done. Otherwise reply with the next action as JSON.'
+        : 'Reply with the next action as JSON.') + answerIn,
   ].join('\n');
   return [
     { role: 'system', content: systemPrompt({ gesture: input.gesture ?? false }) },

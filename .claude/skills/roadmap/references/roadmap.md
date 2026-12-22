@@ -14,7 +14,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 | --- | --- | --- | --- |
 | M0 | Foundations and spikes | Monorepo, CI, and the three riskiest techniques proven | 🟡 |
 | M1 | First agent loop | One instruction, and the agent acts in the embedded browser until done | 🟡 |
-| M2 | Step-by-step plans | Goal → editable plan → executed and verified step by step | ⬜ |
+| M2 | Step-by-step plans | Goal → editable plan → executed and verified step by step | 🟡 |
 | M3 | Local models and marketplace | One-click model download and a built-in runtime, no terminal | 🟡 |
 | M4 | Recipes | Save, replay without the model, self-heal, schedule | ⬜ |
 | M5 | Trust and reach | Secrets vault, hardened safety, external Chrome, CLI and MCP | ⬜ |
@@ -46,11 +46,11 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 - [x] Action schema v1 (`navigate`, `click`, `type`, `select`, `press`, `scroll`, `wait`, `extract`, `ask_user`, `done`, `fail`) as zod schemas exported to JSON Schema
 - [x] Executor loop with a maximum number of iterations, timeouts, and a retry when a ref has gone stale
-- [ ] Snapshot follow-ups from spike B: visible area first, long lists collapsed, so long pages stay near 3k tokens. 🟡 Modal dialogs now come first (they block the page behind them) and option lists past 10 are cut short, keeping the selected option; visible area first still to do
+- [x] Snapshot follow-ups from spike B: visible area first, long lists collapsed, so long pages stay near 3k tokens. Modal dialogs come first (they block the page behind them), option lists past 10 are cut short keeping the selected option, and a page too long for the limit keeps what is on screen, then what is just below and above, with markers saying how many lines are left out (2026-12-22)
 - [x] Provider: OpenAI-compatible client with a configurable base URL and model, and presets for Atomic Chat, Ollama, LM Studio and llama-server
 - [x] UI: instruction box, embedded browser, live action log (thought, action, result), Stop button
 - [x] Highlight the target element before each action, so the user sees what is about to be clicked
-- [ ] Bench L1 (a single action) and L2 (several actions on one page): at least 15 tasks
+- [x] Bench L1 (a single action) and L2 (several actions on one page): at least 15 tasks. 8 L1 and 7 L2 tasks on six fixture sites (2026-12-22); `--repeat N` samples at a small temperature so a success rate means something (at temperature 0 every run of a task is the same sample)
 
 **Done when:** L1 ≥ 80 % and L2 ≥ 60 % with a 7–8B instruct model on reference hardware; any run stops within one second of pressing Stop.
 
@@ -58,23 +58,23 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 ---
 
-## M2 — Step-by-step plans ⬜
+## M2 — Step-by-step plans 🟡
 
 **Goal:** the heart of the product: a goal becomes successive instructions that the user controls.
 
-- [ ] Planner: goal → ordered natural-language steps, each with an expected outcome, plus the inputs and domains the plan needs
-- [ ] Plan editor: edit, reorder, insert and delete steps, before and during a run
-- [ ] Step executor: runs the M1 loop scoped to one step, then verifies that step's expected outcome
-- [ ] Run controls: pause, resume, retry step, skip step, run from step N
+- [ ] Planner: goal → ordered natural-language steps, each with an expected outcome, plus the inputs and domains the plan needs. 🟡 Steps with an expected outcome and the domains landed (2026-12-22, `planGoal`); inputs still to do
+- [ ] Plan editor: edit, reorder, insert and delete steps, before and during a run. 🟡 Before a run and after it (then run again, or from any step); editing during a run still to do
+- [x] Step executor: runs the M1 loop scoped to one step, then verifies that step's expected outcome (2026-12-22, `runPlan`: the model checks the expected outcome on a fresh snapshot; a step that claims success too early gets one more try with the reason; cheap checks such as URL patterns still to do)
+- [x] Run controls: pause, resume, retry step, skip step, run from step N (2026-12-22: pause holds the run before its next action; a failed step asks Retry, Skip or Stop; any step can be run again with the earlier results)
 - [ ] Variables: steps output named values (`{{steps.find_total.total}}`) and use inputs (`{{inputs.email}}`)
-- [ ] `ask_user`: the agent asks a question mid-run and continues with the answer
+- [x] `ask_user`: the agent asks a question mid-run and continues with the answer
 - [ ] Login handoff: when a sign-in is needed, the agent pauses and the user signs in in the embedded browser; the session persists in the isolated profile
 - [ ] Run history in SQLite: steps, actions, results and screenshots of every run (ADR-008). 🟡 The Sessions section keeps every run with its steps, result, model and tokens (search, run again, delete), stored in `sessions.json` for now; SQLite and screenshots still to do
 - [ ] Bench L3 (multi-page, multi-step) and L4 (robustness: cookie banners, pop-ups, slow loads, layout variants). 🟡 L4 has two cookie-banner tasks (a French modal that blocks the page, an English bottom bar), whose checks also require the banner to be refused
 
 **Done when:** L3 ≥ 50 % and L4 ≥ 50 %; a user can fix a failing step by rewording it and rerun from that step.
 
-**Safety baseline:** each plan has a domain allowlist, inferred from the goal and shown to the user; navigating outside it asks first. Cookie banners are answered with the most privacy-preserving choice unless the user says otherwise.
+**Safety baseline:** each plan has a domain allowlist, inferred from the goal and shown to the user; navigating outside it asks first. ✅ (2026-12-22): domains from the goal and the planner, shown as editable chips on the plan. Cookie banners are answered with the most privacy-preserving choice unless the user says otherwise.
 
 - [x] Cookie banners (landed early, 2026-12-22): before each step the browser presses the refuse button of a consent prompt (known platforms such as OneTrust, Didomi, Cookiebot, Usercentrics; otherwise refuse labels in six languages, inside a dialog or bar that talks about cookies), in the page, its shadow roots and same-site frames, and the step log says so. A click that accepts cookies asks first. A goal that asks to accept cookies turns this off. Not yet: banners in a frame from another site, and prompts whose only refusal is inside a settings panel (left to the model)
 
@@ -173,3 +173,4 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - 2026-12-21: the maintainer asked for an app organised like a taskbar, with sections for the browser, the model market, sessions and automations: the Sessions part of M2's run history and the Automations part of M4's recipes landed early, on interim JSON storage (ADR-008).
 - 2026-12-22: the maintainer hit an Instagram cookie prompt the agent did not refuse (the dialog sat after 100 language options, past the snapshot limit). Automatic cookie refusal from M2's safety baseline landed early, with modal-first snapshots, collapsed option lists, a consent gate and two L4 bench tasks.
 - 2026-12-22: the maintainer asked for no menu bar, a GPU/CPU choice, no model loading at start-up, any OpenAI-compatible server or cloud provider, a Serve button in the Hugging Face search, a Settings section (theme, language, version) and the secrets vault. The vault moves up from M5 (ADR-012); cloud providers land as an explicit opt-in (ADR-003 update).
+- 2026-12-22: "continue the features": M1's last items (visible-area snapshots, 15 L1/L2 tasks with repeated runs) and the core of M2 (planner, plan editor, step executor with checks, run controls, domain allowlist) landed.

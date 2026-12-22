@@ -40,14 +40,27 @@ const server = createServer((req, res) => {
     return;
   }
   if (url.pathname === '/v1/chat/completions') {
-    res.setHeader('content-type', 'application/json');
-    res.end(
-      JSON.stringify({
-        model: 'fake-model',
-        choices: [{ message: { content: FAKE_DECISION } }],
-        usage: { prompt_tokens: 10, completion_tokens: 5 },
-      }),
-    );
+    let body = '';
+    req.on('data', (chunk: Buffer) => (body += chunk.toString()));
+    req.on('end', () => {
+      // Answer by the schema asked for: a plan, a step check, or the agent's next action.
+      const schema = (JSON.parse(body) as { response_format?: { json_schema?: { name?: string } } })
+        .response_format?.json_schema?.name;
+      const content =
+        schema === 'plan'
+          ? JSON.stringify({ steps: [{ instruction: 'Say hello', expect: '' }], domains: [] })
+          : schema === 'verdict'
+            ? JSON.stringify({ achieved: true, reason: 'ok' })
+            : FAKE_DECISION;
+      res.setHeader('content-type', 'application/json');
+      res.end(
+        JSON.stringify({
+          model: 'fake-model',
+          choices: [{ message: { content } }],
+          usage: { prompt_tokens: 10, completion_tokens: 5 },
+        }),
+      );
+    });
     return;
   }
   res.setHeader('content-type', 'text/html');
@@ -161,11 +174,38 @@ try {
   await ui.locator('.cloud').getByText('✓ In use').waitFor();
   await section('Browser').click();
   await ui.getByRole('tab', { name: 'Agent' }).click();
+  await ui.getByRole('radio', { name: 'Run directly' }).click();
   await ui.locator('#goal').fill('Say hello');
   await ui.getByRole('button', { name: 'Run' }).click();
   await ui.getByText('Answer from the fake server').first().waitFor({ timeout: 30_000 });
   await ui.getByText(/tokens, all on this PC/).waitFor();
   console.log('✓ custom OpenAI-compatible server added, used and run');
+
+  // A plan: made by the model, edited by the user, then run step by step.
+  await ui.getByRole('button', { name: 'Clear' }).click();
+  await ui.getByRole('radio', { name: 'Review the plan first' }).click();
+  await ui.locator('#goal').fill('Greet the world');
+  await ui.getByRole('button', { name: 'Plan', exact: true }).click();
+  const firstStep = ui.getByLabel('Step 1', { exact: true });
+  await firstStep.waitFor({ timeout: 30_000 });
+  assert.equal(await firstStep.inputValue(), 'Say hello');
+  await firstStep.fill('Say hello to the world');
+  await ui.getByRole('button', { name: '+ Add a step' }).click();
+  await ui.getByLabel('Step 2', { exact: true }).fill('Say goodbye');
+  await ui.getByRole('button', { name: 'Start' }).click();
+  await ui
+    .locator('.plan-divider', { hasText: 'Step 2 · Say goodbye' })
+    .waitFor({ timeout: 30_000 });
+  await ui.locator('.plan-step.done').nth(1).waitFor({ timeout: 30_000 });
+  console.log('✓ plan made, edited and run step by step');
+  await ui.getByRole('button', { name: 'Save as automation' }).last().click();
+  await section('Automations').click();
+  await ui.getByText('2-step plan', { exact: false }).waitFor();
+  console.log('✓ a plan run saved as an automation keeps its plan');
+  await section('Browser').click();
+  if (process.env.SMOKE_SCREENSHOTS) {
+    await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'plan.png') });
+  }
 
   // Manual commands and the snapshot live in the Browser section's Console tab.
   await section('Browser').click();

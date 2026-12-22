@@ -1,5 +1,15 @@
-import { maskSecrets, runGoal, type AgentEvent } from '@autobrowse/agent';
+import {
+  maskSecrets,
+  planGoal,
+  runGoal,
+  runPlan,
+  type AgentEvent,
+  type Plan,
+  type PlanEvent,
+  type StepDecision,
+} from '@autobrowse/agent';
 import { normalizeUrl } from '@autobrowse/browser';
+import type { LlmProvider } from '@autobrowse/inference';
 import { errorMessage } from '@autobrowse/shared';
 import type { AgentEventView, AgentRequest, RunGoalOptions } from '../shared/ipc';
 import type { AutomationBrowser } from './automation-browser';
@@ -10,11 +20,17 @@ import type { AutomationStore, SessionStore } from './store';
 
 type RequestInput =
   | Omit<Extract<AgentRequest, { kind: 'confirm' }>, 'id'>
-  | Omit<Extract<AgentRequest, { kind: 'ask' }>, 'id'>;
+  | Omit<Extract<AgentRequest, { kind: 'ask' }>, 'id'>
+  | Omit<Extract<AgentRequest, { kind: 'step-failed' }>, 'id'>;
+
+/** Actions one plan step may take; a goal run without a plan gets more. */
+const ACTIONS_PER_STEP = 12;
+const ACTIONS_PER_GOAL = 25;
 
 /**
- * Runs one goal at a time, relays the agent's events and questions to the UI, and records every
- * run as a session (and, for automations, as one of its runs).
+ * Runs one goal at a time, directly or as a plan of steps, relays the agent's events and
+ * questions to the UI, and records every run as a session (and, for automations, as one of its
+ * runs). A run can be paused between two actions.
  */
 export class AgentRunner {
   private controller: AbortController | null = null;
@@ -22,6 +38,8 @@ export class AgentRunner {
   private starting = false;
   private nextRequestId = 1;
   private pending = new Map<number, (value: boolean | string | null) => void>();
+  /** While paused: resolves when the user resumes or stops. */
+  private pauseGate: { promise: Promise<void>; release: () => void } | null = null;
 
   constructor(
     private readonly browser: AutomationBrowser,
@@ -37,24 +55,26 @@ export class AgentRunner {
     return this.controller !== null;
   }
 
+  /** Ask the model for a plan of the goal, for the user to read and edit before it runs. */
+  async plan(typedGoal: string): Promise<Plan> {
+    const provider = await this.readyProvider();
+    const goal = maskSecrets(typedGoal, this.secrets.reveal());
+    const { plan } = await planGoal(goal, provider);
+    return plan;
+  }
+
   async run(typedGoal: string, options: RunGoalOptions = {}): Promise<void> {
     if (this.controller || this.starting) {
       throw new Error('A goal is already running. Stop it first.');
     }
-    // The chosen model loads now if it was not loaded at start-up.
-    this.starting = true;
-    const provider = await this.models.ensureReady().finally(() => {
-      this.starting = false;
-    });
-    if (!provider) {
-      const active = this.models.state().active;
+    let provider: LlmProvider;
+    try {
+      provider = await this.readyProvider();
+    } catch (error) {
       this.send({
         type: 'finished',
         status: 'error',
-        message:
-          active?.status === 'error'
-            ? `Could not load ${active.label}: ${active.detail ?? 'unknown error'}`
-            : 'No model is ready. Download one and press Use in the Models tab.',
+        message: errorMessage(error),
         steps: 0,
         tokens: 0,
       });
@@ -67,6 +87,7 @@ export class AgentRunner {
     // history and the step log never see it.
     const secrets = this.secrets.reveal();
     const goal = maskSecrets(typedGoal, secrets);
+    const plan = options.plan ? { ...options.plan, goal } : undefined;
     const hands = this.dexter.hands;
     const model = hands ? `${provider.model} + ${hands.name}` : provider.model;
     const session = this.sessions.start({
@@ -74,6 +95,7 @@ export class AgentRunner {
       model,
       ...(options.startUrl ? { startUrl: options.startUrl } : {}),
       ...(options.automationId ? { automationId: options.automationId } : {}),
+      ...(plan ? { plan } : {}),
     });
     const sentTo = this.models.state().active?.sentTo;
     this.send({
@@ -82,12 +104,21 @@ export class AgentRunner {
       model,
       sessionId: session.id,
       ...(sentTo ? { sentTo } : {}),
+      ...(plan ? { plan } : {}),
+      ...(plan && options.fromStep ? { fromStep: options.fromStep } : {}),
     });
-    const record = (event: AgentEvent) => {
-      if (event.type === 'decision') {
+
+    const record = (event: AgentEvent | PlanEvent) => {
+      if (event.type === 'plan-step') {
+        this.sessions.updatePlanStep(session.id, event.index, {
+          status: event.status,
+          ...(event.status === 'done' && event.message ? { result: event.message } : {}),
+        });
+      } else if (event.type === 'decision') {
         this.sessions.updateStep(session.id, event.step, {
           action: event.description,
           thought: event.thought,
+          ...('planStep' in event ? { planStep: event.planStep } : {}),
         });
       } else if (event.type === 'outcome') {
         this.sessions.updateStep(session.id, event.step, { ok: event.ok, outcome: event.message });
@@ -113,56 +144,90 @@ export class AgentRunner {
         }
       }
     };
+    const relay = (event: AgentEvent | PlanEvent) => {
+      record(event);
+      this.send(event);
+    };
+
+    const common = {
+      driver: this.browser.driver,
+      provider,
+      signal: controller.signal,
+      secrets,
+      ...(hands ? { hands } : {}),
+      checkpoint: () => this.pauseGate?.promise ?? Promise.resolve(),
+      confirm: async (request: Parameters<Parameters<typeof runGoal>[0]['confirm']>[0]) =>
+        (await this.request({
+          kind: 'confirm',
+          gate: request.gate,
+          description: request.description,
+          action: request.action,
+        })) === true,
+      askUser: async (question: string) => {
+        const answer = await this.request({ kind: 'ask', question });
+        return typeof answer === 'string' && answer.trim() ? answer : null;
+      },
+    };
+
     try {
       if (options.startUrl) {
         try {
           await this.browser.driver.navigate(normalizeUrl(options.startUrl));
         } catch (error) {
-          const message = `Could not open ${options.startUrl}: ${errorMessage(error)}`;
-          const finished: AgentEvent = {
+          relay({
             type: 'finished',
             status: 'error',
-            message,
+            message: `Could not open ${options.startUrl}: ${errorMessage(error)}`,
             steps: 0,
             tokens: 0,
-          };
-          record(finished);
-          this.send(finished);
+          });
           return;
         }
       }
-      await runGoal({
-        goal,
-        driver: this.browser.driver,
-        provider,
-        signal: controller.signal,
-        maxSteps: 25,
-        secrets,
-        ...(hands ? { hands } : {}),
-        onEvent: (event) => {
-          record(event);
-          this.send(event);
-        },
-        confirm: async (request) =>
-          (await this.request({
-            kind: 'confirm',
-            gate: request.gate,
-            description: request.description,
-            action: request.action,
-          })) === true,
-        askUser: async (question) => {
-          const answer = await this.request({ kind: 'ask', question });
-          return typeof answer === 'string' && answer.trim() ? answer : null;
-        },
-      });
+      if (plan) {
+        await runPlan({
+          ...common,
+          plan,
+          maxActionsPerStep: ACTIONS_PER_STEP,
+          ...(options.fromStep ? { fromStep: options.fromStep } : {}),
+          ...(options.earlierResults
+            ? { earlierResults: options.earlierResults.map((r) => r ?? undefined) }
+            : {}),
+          onEvent: relay,
+          onStepFailed: async ({ index, message }) => {
+            const answer = await this.request({ kind: 'step-failed', index, message });
+            return answer === 'retry' || answer === 'skip' ? (answer as StepDecision) : 'stop';
+          },
+        });
+      } else {
+        await runGoal({ ...common, goal, maxSteps: ACTIONS_PER_GOAL, onEvent: relay });
+      }
     } finally {
       this.controller = null;
+      this.setPaused(false);
       this.closeAll();
+    }
+  }
+
+  /** Hold the run before its next action, or let it go on. */
+  setPaused(paused: boolean): void {
+    if (paused && !this.pauseGate && this.controller) {
+      let release = () => undefined as void;
+      const promise = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      this.pauseGate = { promise, release };
+      this.send({ type: 'paused', paused: true });
+    } else if (!paused && this.pauseGate) {
+      this.pauseGate.release();
+      this.pauseGate = null;
+      this.send({ type: 'paused', paused: false });
     }
   }
 
   stop(): void {
     this.controller?.abort();
+    this.setPaused(false);
     this.closeAll();
   }
 
@@ -172,6 +237,21 @@ export class AgentRunner {
     this.pending.delete(id);
     this.send({ type: 'request-closed', id });
     resolve(value);
+  }
+
+  /** The chosen model, loaded if it was not yet. Throws a message for the user otherwise. */
+  private async readyProvider(): Promise<LlmProvider> {
+    this.starting = true;
+    const provider = await this.models.ensureReady().finally(() => {
+      this.starting = false;
+    });
+    if (provider) return provider;
+    const active = this.models.state().active;
+    throw new Error(
+      active?.status === 'error'
+        ? `Could not load ${active.label}: ${active.detail ?? 'unknown error'}`
+        : 'No model is ready. Download one and press Use in the Models tab.',
+    );
   }
 
   private request(input: RequestInput): Promise<boolean | string | null> {

@@ -4,6 +4,8 @@ import {
   executeAction,
   gateFor,
   isBrowserAction,
+  normalizeDomain,
+  type Plan,
 } from '@autobrowse/agent';
 import { normalizeUrl } from '@autobrowse/browser';
 import { CLOUD_PROVIDERS } from '@autobrowse/inference';
@@ -60,6 +62,7 @@ const HANDLED_CHANNELS = [
   IPC.automationsDelete,
   IPC.automationsRun,
   IPC.runGoal,
+  IPC.planGoal,
   IPC.preferencesGet,
   IPC.preferencesSet,
   IPC.appInfo,
@@ -72,6 +75,7 @@ const LISTENED_CHANNELS = [
   IPC.downloadModel,
   IPC.cancelDownload,
   IPC.stopGoal,
+  IPC.pauseGoal,
   IPC.answerAgent,
 ];
 
@@ -345,7 +349,30 @@ export function registerIpc(ui: WebContents, services: Services): void {
     const text = readText(goal, 4000);
     if (!fromUi(event) || !text) return;
     const startUrl = readStartUrl(options?.startUrl);
-    await agent.run(text, startUrl ? { startUrl } : {});
+    const plan = options?.plan === undefined ? undefined : readPlan(options.plan, text);
+    const fromStep =
+      plan && Number.isInteger(options?.fromStep) && options!.fromStep! > 0
+        ? Math.min(options!.fromStep!, plan.steps.length - 1)
+        : undefined;
+    const earlierResults = Array.isArray(options?.earlierResults)
+      ? options.earlierResults
+          .slice(0, 20)
+          .map((r) => (typeof r === 'string' ? r.slice(0, 2000) : null))
+      : undefined;
+    await agent.run(text, {
+      ...(startUrl ? { startUrl } : {}),
+      ...(plan ? { plan } : {}),
+      ...(fromStep ? { fromStep } : {}),
+      ...(fromStep && earlierResults ? { earlierResults } : {}),
+    });
+  });
+  ipcMain.handle(IPC.planGoal, async (event, goal: unknown) => {
+    const text = readText(goal, 4000);
+    if (!fromUi(event) || !text) throw new Error('Type a goal first');
+    return agent.plan(text);
+  });
+  ipcMain.on(IPC.pauseGoal, (event, paused: unknown) => {
+    if (fromUi(event) && typeof paused === 'boolean') agent.setPaused(paused);
   });
 
   // ── sessions and automations ────────────────────────────────────────────
@@ -370,12 +397,23 @@ export function registerIpc(ui: WebContents, services: Services): void {
     if (!goal) throw new Error('An automation needs a goal');
     const name = readText(input.name, 120) ?? nameFromGoal(goal);
     const startUrl = readStartUrl(input.startUrl) ?? fromSession?.startUrl;
+    // A run that followed a plan is saved with it, minus the steps the user skipped.
+    const sessionPlan = fromSession?.plan
+      ? {
+          steps: fromSession.plan.steps
+            .filter((step) => step.status !== 'skipped')
+            .map((step) => ({ instruction: step.instruction, expect: step.expect })),
+          domains: fromSession.plan.domains,
+        }
+      : undefined;
     return automations.save({
       ...(typeof input.id === 'string' ? { id: input.id } : {}),
       name,
       goal,
       ...(startUrl ? { startUrl } : {}),
       ...(fromSession ? { fromSessionId: fromSession.id } : {}),
+      ...(sessionPlan && sessionPlan.steps.length > 0 ? { plan: sessionPlan } : {}),
+      ...(input.removePlan === true ? { removePlan: true } : {}),
     });
   });
   ipcMain.handle(IPC.automationsDelete, (event, id: unknown) => {
@@ -387,6 +425,7 @@ export function registerIpc(ui: WebContents, services: Services): void {
     await agent.run(automation.goal, {
       automationId: automation.id,
       ...(automation.startUrl ? { startUrl: automation.startUrl } : {}),
+      ...(automation.plan ? { plan: { goal: automation.goal, ...automation.plan } } : {}),
     });
   });
   const unsubscribeSessions = sessions.onChange((list) => {
@@ -436,4 +475,32 @@ function readProviderInput(input: unknown): RemoteProviderInput {
   if (baseUrl) result.baseUrl = baseUrl;
   if (apiKey) result.apiKey = apiKey;
   return result;
+}
+
+/** Check a plan sent by the UI: 1 to 12 steps of short text, and well-formed domains. */
+function readPlan(input: unknown, goal: string): Plan {
+  if (!input || typeof input !== 'object') throw new Error('Invalid plan');
+  const value = input as { steps?: unknown; domains?: unknown };
+  if (!Array.isArray(value.steps) || value.steps.length === 0 || value.steps.length > 12) {
+    throw new Error('A plan needs 1 to 12 steps');
+  }
+  const steps = value.steps.map((raw) => {
+    const step = (raw ?? {}) as { instruction?: unknown; expect?: unknown };
+    const instruction = typeof step.instruction === 'string' ? step.instruction.trim() : '';
+    if (!instruction || instruction.length > 300)
+      throw new Error('Each step needs a short instruction');
+    const expect = typeof step.expect === 'string' ? step.expect.trim().slice(0, 300) : '';
+    return { instruction, expect };
+  });
+  const domains = Array.isArray(value.domains)
+    ? [
+        ...new Set(
+          value.domains
+            .slice(0, 10)
+            .map((d) => (typeof d === 'string' ? normalizeDomain(d) : null))
+            .filter((d): d is string => d !== null),
+        ),
+      ]
+    : [];
+  return { goal, steps, domains };
 }

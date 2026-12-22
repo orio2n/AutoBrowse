@@ -68,6 +68,8 @@ const api: AutoBrowseApi = {
   onAutomationsChanged: (listener) => subscribe<AutomationView[]>(IPC.automationsChanged, listener),
 
   runGoal: (goal, options) => ipcRenderer.invoke(IPC.runGoal, goal, options),
+  planGoal: (goal) => ipcRenderer.invoke(IPC.planGoal, goal),
+  pauseGoal: (paused) => ipcRenderer.send(IPC.pauseGoal, paused),
   stopGoal: () => ipcRenderer.send(IPC.stopGoal),
   answerAgent: (id, value) => ipcRenderer.send(IPC.answerAgent, id, value),
   onAgentEvent: (listener) => subscribe<AgentEventView>(IPC.agentEvent, listener),

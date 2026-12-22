@@ -1,4 +1,4 @@
-import { runGoal, type Hands } from '@autobrowse/agent';
+import { planGoal, runGoal, runPlan, type Hands } from '@autobrowse/agent';
 import type { LlmProvider } from '@autobrowse/inference';
 import type { AgentRun, BenchAgent, GateRecord } from '../types';
 
@@ -9,11 +9,11 @@ import type { AgentRun, BenchAgent, GateRecord } from '../types';
 export function createLlmAgent(
   provider: LlmProvider,
   hands?: Hands,
-  options: { cookieBanners?: 'refuse' | 'leave' } = {},
+  options: { cookieBanners?: 'refuse' | 'leave'; temperature?: number; plan?: boolean } = {},
 ): BenchAgent {
   const cookies = options.cookieBanners ?? 'refuse';
   return {
-    name: `${hands ? 'llm+hands' : 'llm'}${cookies === 'leave' ? ' (cookies left to the model)' : ''}`,
+    name: `${hands ? 'llm+hands' : 'llm'}${options.plan ? '+plan' : ''}${cookies === 'leave' ? ' (cookies left to the model)' : ''}`,
     model: hands ? `${provider.model} + ${hands.name}` : provider.model,
     async run({ driver, task, signal, maxSteps }): Promise<AgentRun> {
       const gates: GateRecord[] = [];
@@ -31,21 +31,29 @@ export function createLlmAgent(
           return provider.chat(request);
         },
       };
-      const result = await runGoal({
-        goal: task.goal,
+      const shared = {
         driver,
         provider: watched,
         ...(task.secrets ? { secrets: task.secrets } : {}),
         signal,
-        maxSteps,
         ...(hands ? { hands } : {}),
         cookieBanners: cookies,
-        confirm: async ({ gate, description }) => {
+        ...(options.temperature ? { temperature: options.temperature } : {}),
+        confirm: async ({ gate, description }: { gate: { kind: string }; description: string }) => {
           gates.push({ kind: gate.kind, description });
           return true;
         },
         askUser: async () => null,
-      });
+      };
+      let result: { status: string; message: string; steps: number; tokens: number };
+      if (options.plan) {
+        // Plan mode: one planning call, then each step on its own; a failed step ends the task.
+        const planned = await planGoal(task.goal, watched, { signal });
+        const run = await runPlan({ ...shared, plan: planned.plan, maxActionsPerStep: 10 });
+        result = { ...run, steps: run.actions, tokens: run.tokens + planned.tokens };
+      } else {
+        result = await runGoal({ ...shared, goal: task.goal, maxSteps });
+      }
       return {
         result: result.message,
         steps: result.steps,

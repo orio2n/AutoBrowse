@@ -1,10 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { AutomationView } from '../../shared/ipc';
+import type { AutomationPlan, AutomationView } from '../../shared/ipc';
 import { api } from './api';
 import { timeAgo } from './format';
 import { STATUS_LABEL } from './SessionsView';
 
-type Draft = { id?: string; name: string; goal: string; startUrl: string };
+type Draft = {
+  id?: string;
+  name: string;
+  goal: string;
+  startUrl: string;
+  plan?: AutomationPlan;
+  removePlan?: boolean;
+};
 
 const EMPTY: Draft = { name: '', goal: '', startUrl: '' };
 
@@ -30,6 +37,7 @@ export function AutomationsView({ onRun, ready }: { onRun: () => void; ready: bo
         name: draft.name,
         goal: draft.goal,
         ...(draft.startUrl.trim() ? { startUrl: draft.startUrl } : {}),
+        ...(draft.removePlan ? { removePlan: true } : {}),
       });
       setDraft(null);
     } catch (e) {
@@ -50,7 +58,8 @@ export function AutomationsView({ onRun, ready }: { onRun: () => void; ready: bo
       </header>
       <p className="hint">
         An automation is a goal you can run again in one click, optionally starting from a given
-        page. Save one from a session that worked, or write it here.
+        page. Saved from a session that followed a plan, it runs that plan again. Save one from a
+        session that worked, or write it here.
       </p>
 
       {draft && (
@@ -85,6 +94,26 @@ export function AutomationsView({ onRun, ready }: { onRun: () => void; ready: bo
               spellCheck={false}
             />
           </label>
+          {draft.plan && !draft.removePlan && (
+            <div>
+              <span className="label">Plan</span>
+              <ol className="automation-plan">
+                {draft.plan.steps.map((step, i) => (
+                  <li key={i}>{step.instruction}</li>
+                ))}
+              </ol>
+              {draft.plan.domains.length > 0 && (
+                <p className="hint small">Sites: {draft.plan.domains.join(', ')}</p>
+              )}
+              <button
+                type="button"
+                className="link"
+                onClick={() => setDraft({ ...draft, removePlan: true })}
+              >
+                Forget the plan (plan again on each run)
+              </button>
+            </div>
+          )}
           {error && <p className="error-text">{error}</p>}
           <div className="row">
             <button type="submit" disabled={!draft.goal.trim()}>
@@ -119,6 +148,7 @@ export function AutomationsView({ onRun, ready }: { onRun: () => void; ready: bo
             </div>
             <p className="automation-goal">{a.goal}</p>
             <div className="hint small">
+              {a.plan ? `${a.plan.steps.length}-step plan · ` : ''}
               {a.startUrl ? `Starts on ${a.startUrl} · ` : ''}
               {a.runs === 0
                 ? 'Never run'
@@ -140,7 +170,13 @@ export function AutomationsView({ onRun, ready }: { onRun: () => void; ready: bo
                 type="button"
                 className="secondary"
                 onClick={() =>
-                  setDraft({ id: a.id, name: a.name, goal: a.goal, startUrl: a.startUrl ?? '' })
+                  setDraft({
+                    id: a.id,
+                    name: a.name,
+                    goal: a.goal,
+                    startUrl: a.startUrl ?? '',
+                    ...(a.plan ? { plan: a.plan } : {}),
+                  })
                 }
               >
                 Edit
