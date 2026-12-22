@@ -27,6 +27,7 @@ import type { DexterService } from './dexter';
 import type { ModelService } from './models';
 import { dataDir } from './paths';
 import type { PreferencesStore } from './preferences';
+import type { SecretVault } from './secrets';
 import { nameFromGoal, type AutomationStore, type SessionStore } from './store';
 
 const HANDLED_CHANNELS = [
@@ -62,6 +63,9 @@ const HANDLED_CHANNELS = [
   IPC.preferencesGet,
   IPC.preferencesSet,
   IPC.appInfo,
+  IPC.secretsList,
+  IPC.secretsSave,
+  IPC.secretsDelete,
 ];
 const LISTENED_CHANNELS = [
   IPC.setBounds,
@@ -124,11 +128,12 @@ export interface Services {
   automations: AutomationStore;
   agent: AgentRunner;
   preferences: PreferencesStore;
+  secrets: SecretVault;
 }
 
 /** Wire the UI to the automation browser, the models and the agent. Call once per window. */
 export function registerIpc(ui: WebContents, services: Services): void {
-  const { browser, models, dexter, sessions, automations, agent, preferences } = services;
+  const { browser, models, dexter, sessions, automations, agent, preferences, secrets } = services;
   for (const channel of HANDLED_CHANNELS) ipcMain.removeHandler(channel);
   for (const channel of LISTENED_CHANNELS) ipcMain.removeAllListeners(channel);
 
@@ -241,6 +246,28 @@ export function registerIpc(ui: WebContents, services: Services): void {
           dataDir: dataDir(),
         }
       : undefined,
+  );
+  ipcMain.handle(IPC.secretsList, (event) =>
+    fromUi(event) ? { available: secrets.available(), secrets: secrets.list() } : undefined,
+  );
+  ipcMain.handle(IPC.secretsSave, (event, input: unknown) => {
+    if (!fromUi(event) || !input || typeof input !== 'object') return undefined;
+    const { name, site, value } = input as Record<string, unknown>;
+    if (typeof name !== 'string' || name.length > 40) throw new Error('Invalid name');
+    if (site !== undefined && (typeof site !== 'string' || site.length > 300)) {
+      throw new Error('Invalid site');
+    }
+    if (value !== undefined && (typeof value !== 'string' || value.length > 4000)) {
+      throw new Error('Invalid value');
+    }
+    return secrets.save({
+      name,
+      ...(site ? { site } : {}),
+      ...(value ? { value } : {}),
+    });
+  });
+  ipcMain.handle(IPC.secretsDelete, (event, name: unknown) =>
+    fromUi(event) && typeof name === 'string' ? secrets.delete(name) : undefined,
   );
   const unsubscribePreferences = preferences.onChange((value) => {
     if (!ui.isDestroyed()) ui.send(IPC.preferencesChanged, value);

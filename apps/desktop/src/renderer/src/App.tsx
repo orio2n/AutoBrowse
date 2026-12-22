@@ -149,6 +149,7 @@ export function App() {
               models={models}
               onOpenModels={() => setSection('models')}
               onOpenAutomations={() => setSection('automations')}
+              onOpenSettings={() => setSection('settings')}
             />
           </div>
           <div className="tab-body" hidden={tab !== 'console'}>

@@ -44,6 +44,10 @@ export const IPC = {
   preferencesSet: 'preferences:set',
   preferencesChanged: 'preferences:changed',
   appInfo: 'app:info',
+  secretsList: 'secrets:list',
+  secretsSave: 'secrets:save',
+  secretsDelete: 'secrets:delete',
+  secretsChanged: 'secrets:changed',
   runGoal: 'agent:run',
   stopGoal: 'agent:stop',
   answerAgent: 'agent:answer',
@@ -209,6 +213,22 @@ export interface Preferences {
   language: 'en';
 }
 
+/** A stored secret as the UI sees it: never its value. */
+export interface SecretView {
+  name: string;
+  /** The site it may be typed on; none means the agent asks each time. */
+  site?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SecretInput {
+  name: string;
+  site?: string;
+  /** Required for a new secret; left empty to keep the stored value. */
+  value?: string;
+}
+
 export interface AppInfo {
   version: string;
   electron: string;
@@ -309,6 +329,10 @@ export type AgentEventView =
 
 /** What the preload script exposes to the UI as `window.autobrowse`. */
 export interface AutoBrowseApi {
+  /** Names and sites of stored secrets, never their values. */
+  secrets(): Promise<{ available: boolean; secrets: SecretView[] }>;
+  saveSecret(input: SecretInput): Promise<SecretView[]>;
+  deleteSecret(name: string): Promise<SecretView[]>;
   preferences(): Promise<Preferences>;
   setPreferences(patch: Partial<Preferences>): Promise<Preferences>;
   onPreferencesChanged(listener: (value: Preferences) => void): () => void;

@@ -1,3 +1,4 @@
+import type { AgentSecret } from '@autobrowse/agent';
 import type { BrowserDriver, PointerSurface } from '@autobrowse/browser';
 import type { Page } from 'playwright-core';
 
@@ -39,6 +40,8 @@ export interface BenchTask {
    * bench has hands. Its reference solution is `pointerSolution` instead of `solution`.
    */
   needsHands?: boolean;
+  /** Secrets the goal may name as `{{secret:name}}`. A run fails if a value reaches the model. */
+  secrets?: AgentSecret[];
   pointerSolution?: (pointer: PointerSurface, locate: Locate) => Promise<void>;
 }
 

@@ -7,6 +7,8 @@
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createRequire } from 'node:module';
@@ -22,8 +24,32 @@ const PAGE = `<!doctype html><title>Test shop</title>
 <form action="/results" role="search"><input type="search" name="q" aria-label="Search products"><button>Search</button></form>
 <button onclick="document.body.insertAdjacentHTML('beforeend','<p>Account deleted</p>')">Delete account</button>`;
 
+/** The decision a fake OpenAI-compatible server always returns: the goal is done. */
+const FAKE_DECISION = JSON.stringify({
+  progress: 'Nothing yet',
+  thought: 'Nothing to do',
+  action: { type: 'done', result: 'Answer from the fake server' },
+});
+
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
+  // A tiny OpenAI-compatible server, to add a custom provider and run a goal with it.
+  if (url.pathname === '/v1/models') {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ data: [{ id: 'fake-model' }] }));
+    return;
+  }
+  if (url.pathname === '/v1/chat/completions') {
+    res.setHeader('content-type', 'application/json');
+    res.end(
+      JSON.stringify({
+        model: 'fake-model',
+        choices: [{ message: { content: FAKE_DECISION } }],
+        usage: { prompt_tokens: 10, completion_tokens: 5 },
+      }),
+    );
+    return;
+  }
   res.setHeader('content-type', 'text/html');
   res.end(
     url.pathname === '/results'
@@ -36,8 +62,11 @@ const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
 // Launch Electron ourselves with a DevTools port and connect over CDP: Playwright's own
 // Electron launcher hangs with this app (ESM main process, BaseWindow + WebContentsView).
+// A data folder of its own: the test never touches the developer's sessions, secrets or keys.
+const dataDir = process.env.AUTOBROWSE_DATA_DIR ?? mkdtempSync(join(tmpdir(), 'autobrowse-smoke-'));
 const child = spawn(electronPath, [appDir, '--remote-debugging-port=0'], {
   stdio: ['ignore', 'ignore', 'pipe'],
+  env: { ...process.env, AUTOBROWSE_DATA_DIR: dataDir },
 });
 const wsEndpoint = await new Promise<string>((done, reject) => {
   let stderr = '';
@@ -102,6 +131,41 @@ try {
   await ui.getByRole('button', { name: 'Delete' }).click();
   await ui.getByText('No automations yet').waitFor();
   console.log('✓ automations created, renamed and deleted; sessions start empty');
+
+  // A secret is stored by name and site; its value never comes back to the UI.
+  await section('Settings').click();
+  await ui.getByRole('button', { name: '+ Add a secret' }).click();
+  await ui.getByPlaceholder('instagram', { exact: true }).fill('club');
+  await ui.getByPlaceholder(/instagram\.com/).fill('https://www.club.example/login');
+  await ui.getByLabel('Value').fill('smoke-secret-value');
+  await ui.getByRole('button', { name: 'Save' }).click();
+  await ui.getByText('{{secret:club}}').waitFor();
+  await ui.getByText('club.example', { exact: true }).waitFor();
+  assert.ok(!(await ui.content()).includes('smoke-secret-value'), 'the secret value is shown');
+  console.log('✓ secret stored by name and site, value not shown');
+
+  // Any OpenAI-compatible server can be added and used for goals.
+  await section('Models').click();
+  await ui.getByRole('button', { name: '+ Add' }).click();
+  await ui.getByRole('combobox', { name: 'Provider' }).selectOption('custom');
+  await ui.getByPlaceholder('http://localhost:8000/v1').fill(`${base}/v1`);
+  await ui.getByPlaceholder('My server').fill('Fake server');
+  await ui.locator('.provider-form').getByRole('button', { name: 'Add' }).click();
+  await ui.getByLabel('Model at Fake server').waitFor();
+  await ui.waitForFunction(
+    () =>
+      (document.querySelector('[aria-label="Model at Fake server"]') as HTMLInputElement | null)
+        ?.value === 'fake-model',
+  );
+  await ui.locator('.cloud .model').getByRole('button', { name: 'Use' }).click();
+  await ui.locator('.cloud').getByText('✓ In use').waitFor();
+  await section('Browser').click();
+  await ui.getByRole('tab', { name: 'Agent' }).click();
+  await ui.locator('#goal').fill('Say hello');
+  await ui.getByRole('button', { name: 'Run' }).click();
+  await ui.getByText('Answer from the fake server').first().waitFor({ timeout: 30_000 });
+  await ui.getByText(/tokens, all on this PC/).waitFor();
+  console.log('✓ custom OpenAI-compatible server added, used and run');
 
   // Manual commands and the snapshot live in the Browser section's Console tab.
   await section('Browser').click();
@@ -192,4 +256,9 @@ try {
   await browser.close().catch(() => undefined);
   child.kill();
   server.close();
+  if (!process.env.AUTOBROWSE_DATA_DIR) {
+    // Electron may still hold files for a moment after the kill.
+    await new Promise((r) => setTimeout(r, 500));
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
 }

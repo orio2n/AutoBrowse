@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import type { AppInfo, Preferences, ThemeChoice } from '../../shared/ipc';
+import { useEffect, useState, type FormEvent } from 'react';
+import type { AppInfo, Preferences, SecretView, ThemeChoice } from '../../shared/ipc';
 import { api } from './api';
 
 const THEMES: { id: ThemeChoice; label: string }[] = [
@@ -62,6 +62,8 @@ export function SettingsView() {
         </div>
       </section>
 
+      <Secrets />
+
       <section>
         <h3>Language</h3>
         <div className="field">
@@ -106,5 +108,163 @@ export function SettingsView() {
         </p>
       </section>
     </div>
+  );
+}
+
+/** Error text from a rejected IPC call, without Electron's prefix. */
+function readable(error: unknown): string {
+  return String(error).replace(/^Error: (Error invoking remote method '[^']+': )?(Error: )?/, '');
+}
+
+/** Settings → Secrets: passwords the agent types without the model ever seeing them. */
+function Secrets() {
+  const [available, setAvailable] = useState(true);
+  const [secrets, setSecrets] = useState<SecretView[]>([]);
+  const [editing, setEditing] = useState<SecretView | 'new' | null>(null);
+  const [copied, setCopied] = useState('');
+
+  useEffect(() => {
+    void api.secrets().then((r) => {
+      setAvailable(r.available);
+      setSecrets(r.secrets);
+    });
+  }, []);
+
+  const copy = (name: string) => {
+    void navigator.clipboard.writeText(`{{secret:${name}}}`).then(() => {
+      setCopied(name);
+      setTimeout(() => setCopied(''), 1500);
+    });
+  };
+
+  return (
+    <section>
+      <h3>Secrets</h3>
+      <p className="hint">
+        Passwords and codes for the agent to type. Write <code>{'{{secret:name}}'}</code> in a goal:
+        the model only sees that placeholder, the value is typed into the page only on the site you
+        set, and a page that shows it is masked before the model or the history see it. Values are
+        encrypted with your system's key store and never shown again.
+      </p>
+      {!available && (
+        <p className="error-text">
+          This system offers no encrypted storage, so secrets cannot be kept.
+        </p>
+      )}
+      {secrets.length > 0 && (
+        <ul className="secrets">
+          {secrets.map((secret) => (
+            <li key={secret.name} className="row">
+              <code className="grow">{`{{secret:${secret.name}}}`}</code>
+              <span className="hint">{secret.site ?? 'any site, asks each time'}</span>
+              <button type="button" className="small" onClick={() => copy(secret.name)}>
+                {copied === secret.name ? 'Copied' : 'Copy'}
+              </button>
+              <button type="button" className="small" onClick={() => setEditing(secret)}>
+                Edit
+              </button>
+              <button
+                type="button"
+                className="small"
+                onClick={() => {
+                  if (confirm(`Delete the secret "${secret.name}"?`)) {
+                    void api.deleteSecret(secret.name).then(setSecrets);
+                  }
+                }}
+              >
+                Delete
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {editing ? (
+        <SecretForm
+          secret={editing === 'new' ? undefined : editing}
+          onSaved={(list) => {
+            setSecrets(list);
+            setEditing(null);
+          }}
+          onCancel={() => setEditing(null)}
+        />
+      ) : (
+        <button
+          type="button"
+          className="small"
+          disabled={!available}
+          onClick={() => setEditing('new')}
+        >
+          + Add a secret
+        </button>
+      )}
+    </section>
+  );
+}
+
+function SecretForm({
+  secret,
+  onSaved,
+  onCancel,
+}: {
+  secret?: SecretView;
+  onSaved: (secrets: SecretView[]) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(secret?.name ?? '');
+  const [site, setSite] = useState(secret?.site ?? '');
+  const [value, setValue] = useState('');
+  const [error, setError] = useState('');
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    setError('');
+    try {
+      onSaved(await api.saveSecret({ name, site, ...(value ? { value } : {}) }));
+    } catch (e) {
+      setError(readable(e));
+    }
+  };
+
+  return (
+    <form className="card provider-form" onSubmit={save}>
+      <label>
+        Name
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="instagram"
+          disabled={Boolean(secret)}
+          required
+          spellCheck={false}
+        />
+      </label>
+      <label>
+        Site where it may be typed
+        <input
+          value={site}
+          onChange={(e) => setSite(e.target.value)}
+          placeholder="instagram.com (empty: the agent asks you each time)"
+          spellCheck={false}
+        />
+      </label>
+      <label>
+        Value
+        <input
+          type="password"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={secret ? 'Stored. Type a new value to replace it.' : ''}
+          required={!secret}
+          autoComplete="new-password"
+        />
+      </label>
+      {error && <p className="error-text">{error}</p>}
+      <div className="row">
+        <button type="submit">Save</button>
+        <button type="button" className="secondary" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }

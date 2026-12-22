@@ -15,6 +15,7 @@ import { gateFor, type Gate } from './gates';
 import { gestureSucceeded, newPageText, pressGuard, type Hands } from './hands';
 import { detectLanguage } from './language';
 import { renderExtraction, renderTurn, type HistoryEntry } from './prompts';
+import { fillSecrets, maskDeep, maskSecrets, secretNames, type AgentSecret } from './secrets';
 
 /**
  * The M1 agent loop: observe → decide → (gate) → act → repeat, one schema-constrained action per
@@ -60,6 +61,11 @@ export interface RunGoalOptions {
    * counts as "leave".
    */
   cookieBanners?: 'refuse' | 'leave';
+  /**
+   * The user's stored secrets. The goal names the ones the agent may type, as `{{secret:name}}`;
+   * all of them are masked in what the model, the events and the result can see.
+   */
+  secrets?: readonly AgentSecret[];
 }
 
 export interface RunResult {
@@ -78,7 +84,10 @@ const REPEAT_STOP = 5;
 export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
   const { goal, driver, provider, signal } = options;
   const maxSteps = options.maxSteps ?? 20;
-  const emit = options.onEvent ?? (() => undefined);
+  const secrets = options.secrets ?? [];
+  const offered = secrets.filter((s) => secretNames(goal).includes(s.name));
+  // Every event leaves masked: the step log and the session history never hold a secret value.
+  const emit = (event: AgentEvent) => options.onEvent?.(maskDeep(event, secrets));
   const history: HistoryEntry[] = [];
   const surface = options.pointerSurface ?? (isPointerSurface(driver) ? driver : undefined);
   const hands = surface ? options.hands : undefined;
@@ -93,11 +102,13 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
       : undefined;
   let lastPageUrl: string | undefined;
 
-  const finish = (status: RunStatus, message: string): RunResult => {
+  const finish = (status: RunStatus, result: string): RunResult => {
+    const message = maskSecrets(result, secrets);
     emit({ type: 'finished', status, message, steps: step, tokens });
     return { status, message, steps: step, tokens, history };
   };
-  const record = (entry: HistoryEntry) => {
+  const record = (raw: HistoryEntry) => {
+    const entry = maskDeep(raw, secrets);
     const previous = history.at(-1);
     // Count the same action in a row, whatever it returned: retrying it is rarely progress.
     repeats = previous && previous.description === entry.description ? repeats + 1 : 1;
@@ -130,7 +141,14 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
         if (signal?.aborted) return finish('stopped', 'Stopped by the user');
       }
 
-      const snapshot = await driver.snapshot();
+      const seen = await driver.snapshot();
+      // What the model reads: a page that shows a secret (a text field, an echo) shows its placeholder.
+      const snapshot = {
+        ...seen,
+        text: maskSecrets(seen.text, secrets),
+        title: maskSecrets(seen.title, secrets),
+        url: maskSecrets(seen.url, secrets),
+      };
       if (repeats >= REPEAT_STOP) {
         return finish('failed', 'The agent kept repeating the same action without progress');
       }
@@ -150,6 +168,10 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
             history,
             note,
             gesture: Boolean(hands),
+            secrets: offered.map((secret) => ({
+              name: secret.name,
+              ...(secret.site ? { site: secret.site } : {}),
+            })),
           }),
           jsonSchema: schema,
           maxTokens: 400,
@@ -247,7 +269,7 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
           // Small models miss what a gesture changed: say which text appeared ("Delivered!").
           const appeared = await driver
             .snapshot()
-            .then((next) => newPageText(snapshot.text, next.text))
+            .then((next) => newPageText(snapshot.text, maskSecrets(next.text, secrets)))
             .catch(() => []);
           change =
             appeared.length > 0
@@ -282,6 +304,38 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
         continue;
       }
 
+      // Secrets: fill the placeholders on the secret's own site, after the user allows any secret
+      // that has no site. The action and its description keep the placeholder.
+      let toRun: typeof action = action;
+      if (action.type === 'type' && secretNames(action.text).length > 0) {
+        const pageAddress = await driver.currentUrl().catch(() => '');
+        const fill = fillSecrets(action.text, offered, pageAddress);
+        if (!fill.ok) {
+          record({ description, ok: false, message: fill.message });
+          continue;
+        }
+        let refused = false;
+        for (const secret of fill.unrestricted) {
+          const secretGate: Gate = {
+            kind: 'secret',
+            reason: `The secret "${secret.name}" has no site set. Type it on ${hostOf(pageAddress)}?`,
+          };
+          emit({ type: 'gate', step, gate: secretGate, description });
+          if (!(await options.confirm({ gate: secretGate, action, description }))) refused = true;
+          if (signal?.aborted) return finish('stopped', 'Stopped by the user');
+          if (refused) break;
+        }
+        if (refused) {
+          record({
+            description,
+            ok: false,
+            message: 'The user refused to type this secret here. Do not try it again.',
+          });
+          continue;
+        }
+        toRun = { ...action, text: fill.text };
+      }
+
       const gate = gateFor(action, {
         ...(target ? { target } : {}),
         ...(options.allowedDomains ? { allowedDomains: options.allowedDomains } : {}),
@@ -305,7 +359,7 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
       }
 
       const before = await driver.currentUrl().catch(() => '');
-      const outcome = await executeAction(driver, action);
+      const outcome = await executeAction(driver, toRun);
       await driver.highlight(null).catch(() => undefined);
       // Tell the model what changed: small models often miss that a click opened something.
       const after = await driver.currentUrl().catch(() => '');
@@ -321,5 +375,13 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
   } catch (error) {
     if (signal?.aborted) return finish('stopped', 'Stopped by the user');
     return finish('error', errorMessage(error));
+  }
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname || url;
+  } catch {
+    return url || 'this page';
   }
 }

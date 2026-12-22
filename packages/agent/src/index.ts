@@ -5,5 +5,6 @@ export * from './cookies';
 export * from './execute';
 export * from './gates';
 export * from './prompts';
+export * from './secrets';
 export * from './hands';
 export * from './language';

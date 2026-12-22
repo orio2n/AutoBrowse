@@ -1,10 +1,11 @@
-import { runGoal, type AgentEvent } from '@autobrowse/agent';
+import { maskSecrets, runGoal, type AgentEvent } from '@autobrowse/agent';
 import { normalizeUrl } from '@autobrowse/browser';
 import { errorMessage } from '@autobrowse/shared';
 import type { AgentEventView, AgentRequest, RunGoalOptions } from '../shared/ipc';
 import type { AutomationBrowser } from './automation-browser';
 import type { DexterService } from './dexter';
 import type { ModelService } from './models';
+import type { SecretVault } from './secrets';
 import type { AutomationStore, SessionStore } from './store';
 
 type RequestInput =
@@ -28,6 +29,7 @@ export class AgentRunner {
     private readonly dexter: DexterService,
     private readonly sessions: SessionStore,
     private readonly automations: AutomationStore,
+    private readonly secrets: SecretVault,
     private readonly send: (event: AgentEventView) => void,
   ) {}
 
@@ -35,7 +37,7 @@ export class AgentRunner {
     return this.controller !== null;
   }
 
-  async run(goal: string, options: RunGoalOptions = {}): Promise<void> {
+  async run(typedGoal: string, options: RunGoalOptions = {}): Promise<void> {
     if (this.controller || this.starting) {
       throw new Error('A goal is already running. Stop it first.');
     }
@@ -61,6 +63,10 @@ export class AgentRunner {
 
     const controller = new AbortController();
     this.controller = controller;
+    // A stored secret typed in full in the goal becomes its placeholder: the model, the session
+    // history and the step log never see it.
+    const secrets = this.secrets.reveal();
+    const goal = maskSecrets(typedGoal, secrets);
     const hands = this.dexter.hands;
     const model = hands ? `${provider.model} + ${hands.name}` : provider.model;
     const session = this.sessions.start({
@@ -131,6 +137,7 @@ export class AgentRunner {
         provider,
         signal: controller.signal,
         maxSteps: 25,
+        secrets,
         ...(hands ? { hands } : {}),
         onEvent: (event) => {
           record(event);

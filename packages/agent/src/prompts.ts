@@ -56,6 +56,8 @@ export function renderTurn(input: {
   note?: string | undefined;
   /** A mouse model is running: offer the gesture action. */
   gesture?: boolean;
+  /** Secrets the goal names: the model sees their placeholders, never their values. */
+  secrets?: readonly { name: string; site?: string }[];
 }): ChatMessage[] {
   const recent = input.history.slice(-10);
   const offset = input.history.length - recent.length;
@@ -73,8 +75,18 @@ export function renderTurn(input: {
     language && language !== 'English'
       ? ` Write "progress", "thought" and the action in English, but the text of done, fail and ask_user in ${language}.`
       : '';
+  const secrets = input.secrets ?? [];
   const user = [
     `Goal: ${input.goal}`,
+    ...(secrets.length > 0
+      ? [
+          `Secrets you can type (you never see their values): ${secrets
+            .map((s) => `{{secret:${s.name}}}${s.site ? ` (only on ${s.site})` : ''}`)
+            .join(
+              ', ',
+            )}. To type one, put its placeholder, exactly as written, in the text of type.`,
+        ]
+      : []),
     '',
     'Done so far:',
     done,

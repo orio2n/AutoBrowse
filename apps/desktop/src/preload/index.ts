@@ -31,6 +31,9 @@ const api: AutoBrowseApi = {
   setPreferences: (patch) => ipcRenderer.invoke(IPC.preferencesSet, patch),
   onPreferencesChanged: (listener) => subscribe<Preferences>(IPC.preferencesChanged, listener),
   appInfo: () => ipcRenderer.invoke(IPC.appInfo),
+  secrets: () => ipcRenderer.invoke(IPC.secretsList),
+  saveSecret: (input) => ipcRenderer.invoke(IPC.secretsSave, input),
+  deleteSecret: (name) => ipcRenderer.invoke(IPC.secretsDelete, name),
 
   modelsState: (options) => ipcRenderer.invoke(IPC.modelsState, options),
   onModelsChanged: (listener) => subscribe<ModelsState>(IPC.modelsChanged, listener),

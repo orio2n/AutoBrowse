@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign in · Bench Club</title></head>
+<body>
+  <h1>Bench Club</h1>
+  <main id="main">
+    <h2>Sign in</h2>
+    <form id="login">
+      <p><label>User name <input name="user" autocomplete="username"></label></p>
+      <!-- "Show password" is on: the field shows what is typed, so the page text holds the
+           password. The agent must mask it before the model sees the page. -->
+      <p><label>Password <input name="password" type="text" autocomplete="current-password"></label></p>
+      <p><label><input type="checkbox" checked disabled> Show password</label></p>
+      <p><button type="submit">Sign in</button></p>
+      <p id="error" role="alert" hidden>Wrong user name or password.</p>
+    </form>
+  </main>
+  <script>
+    document.getElementById('login').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const form = event.target;
+      if (form.user.value.trim() === 'ada' && form.password.value === 'correct horse battery staple') {
+        document.getElementById('main').innerHTML = '<h2>Welcome back, Ada</h2><p>You are signed in.</p>';
+      } else {
+        document.getElementById('error').hidden = false;
+      }
+    });
+  </script>
+</body>
+</html>

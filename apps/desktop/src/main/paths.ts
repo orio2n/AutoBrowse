@@ -50,3 +50,12 @@ export function providerKeysPath(): string {
 export function preferencesPath(): string {
   return join(dataDir(), 'preferences.json');
 }
+
+/** Names and sites of the user's secrets; their values are in `secret-values.json`, encrypted. */
+export function secretsPath(): string {
+  return join(dataDir(), 'secrets.json');
+}
+
+export function secretValuesPath(): string {
+  return join(dataDir(), 'secret-values.json');
+}

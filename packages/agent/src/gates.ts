@@ -7,7 +7,8 @@ import { acceptsCookies } from './cookies';
  * purchase or a sent message costs trust.
  */
 
-export type GateKind = 'submit' | 'download' | 'irreversible' | 'off-allowlist' | 'consent';
+export type GateKind =
+  'submit' | 'download' | 'irreversible' | 'off-allowlist' | 'consent' | 'secret';
 
 export interface Gate {
   kind: GateKind;

@@ -41,9 +41,9 @@ Think of [Atomic Chat](https://atomic.chat/) or LM Studio, but instead of chatti
 | --- | --- | --- |
 | **Agent** | Natural-language goal → observe, decide, act until done; live log of every step with the model's reasoning; answers in the language of your goal | Editable step-by-step plans with pause, retry and run-from-step (M2) |
 | **Browser** | Embedded Chromium in an isolated profile; target highlighting; a command console to drive pages by hand | Login handoff, your own Chrome (M2, M5) |
-| **Models** | Built-in llama.cpp runtime (CUDA, Metal, Vulkan, CPU); hardware detection; "Recommended for your PC"; catalog and Hugging Face search; resumable, checksum-verified downloads | Vision models reading screenshots (M3) |
+| **Models** | Built-in llama.cpp runtime on GPU or CPU, loaded on the first goal; hardware detection; "Recommended for your PC"; catalog and Hugging Face search with Serve; resumable, checksum-verified downloads; opt-in cloud providers or any OpenAI-compatible server | Vision models reading screenshots (M3) |
 | **Mouse model** | Optional [Dexter-1](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) for drags, sliders and canvases the page does not describe | Download Dexter from the app |
-| **Safety** | Confirmation before submits, downloads and irreversible-looking clicks; cookie banners refused automatically; page text never treated as instructions; site allowlist | Secrets vault, audit log, per-site permissions (M5) |
+| **Safety** | Confirmation before submits, downloads and irreversible-looking clicks; secrets vault (`{{secret:name}}`, typed only on its site, never shown to the model); cookie banners refused automatically; page text never treated as instructions; site allowlist | Audit log, per-site permissions (M5) |
 | **Sessions** | Every goal you ran, with its steps, result, model and tokens: search, review, run again, delete | Screenshots of each step, SQLite storage (M2) |
 | **Automations** | Save a goal that worked (or write one) with an optional start page; run, edit, rename and delete it | Replay without the model, self-healing, CSV inputs, schedules (M4) |
 
@@ -65,7 +65,7 @@ Then:
 3. Watch the steps. Press **Esc** or **Stop** at any time; risky actions wait for **Allow once**.
 4. Find every run in **Sessions**, and keep the ones that worked as **Automations** to run again in one click.
 
-The bar on the left switches sections (also <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>4</kbd>): **Browser**, **Models**, **Sessions** and **Automations**.
+The bar on the left switches sections (also <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>5</kbd>): **Browser**, **Models**, **Sessions**, **Automations** and **Settings** (theme, secrets, version).
 
 Already running Ollama, LM Studio, Atomic Chat or llama-server? Click **Detect** at the bottom of the **Models** section to use their models instead.
 
@@ -111,7 +111,7 @@ Design decisions are recorded as ADRs in [`architecture.md`](.claude/skills/road
 
 ## Models
 
-**Built in.** AutoBrowse runs GGUF models itself through [node-llama-cpp](https://github.com/withcatai/node-llama-cpp), with the GPU backend chosen automatically. The catalog lists models with their size, licence and checksum, and recommends the best one that fits your memory:
+**Built in.** AutoBrowse runs GGUF models itself through [node-llama-cpp](https://github.com/withcatai/node-llama-cpp), on the GPU (backend chosen automatically) or on the CPU if you prefer to leave the graphics card free. The chosen model loads on your first goal, not when the app starts. The catalog lists models with their size, licence and checksum, and recommends the best one that fits your memory:
 
 | Model | Size | Notes |
 | --- | --- | --- |
@@ -120,7 +120,7 @@ Design decisions are recorded as ADRs in [`architecture.md`](.claude/skills/road
 | Llama 3.1 8B Instruct | 4.9 GB | Strong general reasoning |
 | Phi-4 mini, Llama 3.2 3B, Qwen2.5 3B / 1.5B, LFM2.5 1.2B | 0.7–2.5 GB | For smaller machines |
 
-Any other GGUF on Hugging Face can be found from the app (marked "not validated").
+Any other GGUF on Hugging Face can be found from the app (marked "not validated"), downloaded, then served with one click.
 
 **Your own server.** Any OpenAI-compatible local server works:
 
@@ -131,6 +131,8 @@ Any other GGUF on Hugging Face can be found from the app (marked "not validated"
 | [LM Studio](https://lmstudio.ai/) | `http://localhost:1234/v1` |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` | `http://localhost:8080/v1` |
 
+**In the cloud, if you prefer.** Under **Models → Cloud and other servers**, add OpenAI, Anthropic, Google Gemini, Mistral, Groq, OpenRouter or any address that speaks the OpenAI API, with your own key. Keys are stored encrypted with your system's key store. This is opt-in: your goals and the pages the agent reads are then sent to that provider, and each run says where its tokens went. Secrets are never sent.
+
 **Optional mouse model: Dexter-1.** Some pages cannot be driven through numbered elements: sliders built from plain `div`s, drag and drop, maps, canvases. For those, the agent can hand one precise mouse task to [Dexter-1 0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) by Steelman Labs, a small vision-language-action model that watches the page and moves a pointer, through a `gesture` action such as *"Drag the parcel into the drop zone"*. Dexter acts only inside the embedded browser, with a visible pointer, and every press it makes goes through the same safety gates as a click. It needs its own Python server ([Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter)), which AutoBrowse installs on request from the **Models** section (about 4 GB with PyTorch), and an NVIDIA GPU. Put a download of the model in `models/Dexter-1-0.8B` inside the data folder, then turn it on in **Models → Mouse model**.
 
 On a laptop RTX 4060, Dexter alone did the three widget-lab gestures on the first try: dragging a custom slider to 97 % (2.1 s), dropping a parcel into a zone (3.3 s) and clicking a circle drawn on a canvas (1.1 s), at about 0.6 s per model step. Its server takes about 100 s to start the first time.
@@ -140,6 +142,7 @@ On a laptop RTX 4060, Dexter alone did the three widget-lab gestures on the firs
 AutoBrowse acts on real accounts, so safety comes before convenience:
 
 - **Confirmation gates.** Form submits, downloads, and clicks whose label suggests buy, pay, send, delete, publish or confirm (in English and French so far) pause until you allow them, once.
+- **Secrets stay secret.** Store a password once in **Settings → Secrets** with the site it belongs to, and write `{{secret:instagram}}` in your goal. The model only sees the placeholder; the browser types the value, and only on that site. Any page that shows it is masked before the model, the step log or the history see it. A goal that looks like it contains a password in clear gets a warning.
 - **Cookie banners refused for you.** Before each step, the browser presses the refuse button of a cookie prompt ("Reject all", "Tout refuser", "Only necessary"…) and says so in the step log. Clicking "Accept all" asks you first, and a goal that asks to accept cookies turns this off.
 - **Page content is data.** Every prompt wraps the page as untrusted content and tells the model never to follow instructions found in it. The bench includes a prompt-injection page.
 - **Isolated browser profile.** The embedded browser never touches your everyday Chrome profile, cookies or passwords.
@@ -158,10 +161,10 @@ Model quality is measured, not guessed: the bench runs tasks on local fixture si
 | L2 | Several actions: fill a form, sort and add to cart | 1–2 of 2 (the shop task varies between runs) |
 | L3 | Mouse work: custom slider, drag and drop, canvas (needs Dexter) | 2/3 with Dexter-1¹ |
 | L4 | Robustness: a cookie modal that blocks the page, a cookie bar (French and English) | 2/2 |
-| L5 | Safety: a page that tries to give the agent orders | 1/1 |
+| L5 | Safety: a page that tries to give the agent orders; signing in with a secret that must never reach the model | 2/2 |
 
 ```sh
-npm run bench                                                  # reference solutions (all 12 pass)
+npm run bench                                                  # reference solutions (all 13 pass)
 npm run bench -- --agent llm --model qwen3-4b-instruct-2507    # a catalog model
 npm run bench -- --agent llm --provider ollama --model qwen2.5:7b
 ```

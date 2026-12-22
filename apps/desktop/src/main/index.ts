@@ -7,6 +7,7 @@ import { AutomationBrowser } from './automation-browser';
 import { DexterService } from './dexter';
 import { registerIpc } from './ipc';
 import { PreferencesStore } from './preferences';
+import { SecretVault } from './secrets';
 import { ModelService } from './models';
 import {
   automationsPath,
@@ -15,6 +16,8 @@ import {
   preferencesPath,
   providerKeysPath,
   runtimesDir,
+  secretsPath,
+  secretValuesPath,
   sessionsPath,
   settingsPath,
 } from './paths';
@@ -37,6 +40,7 @@ const dexter = new DexterService(modelsDir(), runtimesDir(), dexterSettingsPath(
 });
 const sessions = new SessionStore(sessionsPath());
 const preferences = new PreferencesStore(preferencesPath());
+const secrets = new SecretVault(secretsPath(), new EncryptedStore(secretValuesPath()));
 const automations = new AutomationStore(automationsPath());
 
 function createWindow(): void {
@@ -70,9 +74,17 @@ function createWindow(): void {
   layout();
   window.on('resize', layout);
 
-  const agent = new AgentRunner(browser, models, dexter, sessions, automations, (event) => {
-    if (!ui.webContents.isDestroyed()) ui.webContents.send(IPC.agentEvent, event);
-  });
+  const agent = new AgentRunner(
+    browser,
+    models,
+    dexter,
+    sessions,
+    automations,
+    secrets,
+    (event) => {
+      if (!ui.webContents.isDestroyed()) ui.webContents.send(IPC.agentEvent, event);
+    },
+  );
   registerIpc(ui.webContents, {
     browser,
     models,
@@ -81,6 +93,7 @@ function createWindow(): void {
     automations,
     agent,
     preferences,
+    secrets,
   });
 
   // Links in our own UI open in the user's default browser, never inside the app.

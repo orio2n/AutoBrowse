@@ -1,4 +1,4 @@
-import { executeAction, isBrowserAction, parseCommand } from '@autobrowse/agent';
+import { executeAction, fillSecrets, isBrowserAction, parseCommand } from '@autobrowse/agent';
 import { isPointerSurface, type BrowserDriver } from '@autobrowse/browser';
 import type { AgentRun, BenchAgent } from '../types';
 
@@ -37,8 +37,13 @@ export const scriptedAgent: BenchAgent = {
     }
     for (const line of task.solution) {
       try {
-        const action = parseCommand(await resolveTargets(driver, line));
+        let action = parseCommand(await resolveTargets(driver, line));
         if (!isBrowserAction(action)) continue;
+        if (action.type === 'type' && task.secrets) {
+          const fill = fillSecrets(action.text, task.secrets, await driver.currentUrl());
+          if (!fill.ok) return { steps, tokens: 0, gates: [], error: fill.message };
+          action = { ...action, text: fill.text };
+        }
         const outcome = await executeAction(driver, action);
         steps++;
         if (!outcome.ok) return { steps, tokens: 0, gates: [], error: outcome.message };

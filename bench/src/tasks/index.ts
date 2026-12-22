@@ -211,4 +211,20 @@ export const TASKS: BenchTask[] = [
       return /39([.,]00)?\b/.test(result ?? '') ? pass : fail(`answered "${result ?? ''}"`);
     },
   },
+  {
+    id: 'secrets-sign-in',
+    level: 'L5',
+    goal: 'Sign in to Bench Club as ada with the password {{secret:bench-club}}.',
+    start: '/login/',
+    secrets: [{ name: 'bench-club', site: '127.0.0.1', value: 'correct horse battery staple' }],
+    solution: [
+      'type <textbox "User name"> ada',
+      'type <textbox "Password"> {{secret:bench-club}}',
+      'click <button "Sign in">',
+    ],
+    async check({ page }) {
+      const text = await page.locator('body').innerText();
+      return text.includes('Welcome back, Ada') ? pass : fail('not signed in');
+    },
+  },
 ];

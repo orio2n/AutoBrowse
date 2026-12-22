@@ -10,7 +10,12 @@ const GATE_TITLES: Record<Gate['kind'], string> = {
   irreversible: 'This may not be reversible',
   'off-allowlist': 'This leaves the allowed sites',
   consent: 'This accepts cookies',
+  secret: 'This types a secret',
 };
+
+/** A goal that seems to carry a password in clear, rather than a {{secret:name}} placeholder. */
+const PASSWORD_IN_GOAL =
+  /\b(password|passwd|pwd|mot de passe|mdp|passwort|contraseña|senha|code pin|pin)\b\s*(:|=|is|est|as|comme)?\s*\S{3,}/i;
 
 const STATUS_TEXT = {
   done: 'Done',
@@ -146,10 +151,12 @@ export function AgentPanel({
   models,
   onOpenModels,
   onOpenAutomations,
+  onOpenSettings,
 }: {
   models: ModelsState | null;
   onOpenModels: () => void;
   onOpenAutomations: () => void;
+  onOpenSettings: () => void;
 }) {
   const [goal, setGoal] = useState('');
   const [running, setRunning] = useState(false);
@@ -258,6 +265,16 @@ export function AgentPanel({
           }}
           placeholder="e.g. Go to Wikipedia, open the article about Lyon and click the first picture"
         />
+        {PASSWORD_IN_GOAL.test(goal) && !/\{\{\s*secret:/.test(goal) && (
+          <p className="warning small">
+            This goal seems to contain a password. It would be sent to the model and kept in
+            Sessions. Store it in{' '}
+            <button type="button" className="link" onClick={onOpenSettings}>
+              Settings → Secrets
+            </button>{' '}
+            and write <code>{'{{secret:name}}'}</code> instead.
+          </p>
+        )}
         <div className="row">
           {running ? (
             <button type="button" className="stop" onClick={() => api.stopGoal()}>

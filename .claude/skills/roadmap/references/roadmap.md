@@ -90,6 +90,8 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - [x] Hugging Face search for any GGUF (marked "not validated"), with a quantization picker
 - [x] Downloader: resumable, sha256-verified, disk-space checked, with progress and cancel
 - [x] Model manager: installed models, disk usage, delete, set default
+- [x] Device and loading (2026-12-22, asked by the maintainer): GPU (default) or CPU for built-in models; the chosen model is remembered but loads on the first goal or with "Load now", not at start-up; "Unload" frees its memory
+- [x] Cloud providers and other servers, opt-in (2026-12-22, asked by the maintainer; ADR-003 update): OpenAI, Anthropic, Gemini, Mistral, Groq, OpenRouter or any OpenAI-compatible address, with the user's key encrypted by `safeStorage`; the UI says that goals and pages go to the provider, and each run says where its tokens went
 - [ ] Built-in runtime: node-llama-cpp in a `utilityProcess`, automatic GPU backend selection, crash isolation and restart (ADR-003). 🟡 Runs in the main process with automatic GPU selection; isolation still to do
 - [ ] Onboarding wizard: hardware check → recommended model → download → demo task on a bundled fixture page. 🟡 The Agent tab shows a three-step guide with the recommended model one click away, and example goals; the bundled demo page is still to do
 - [ ] 🔬 Vision models (optional): VLM support (GGUF + mmproj) for screenshot reasoning on canvas-heavy pages
@@ -123,7 +125,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 **Goal:** safe enough for sensitive accounts, and reachable from other tools.
 
-- [ ] Secrets vault (Electron `safeStorage`, backed by the OS keychain); `{{secret:name}}` placeholders filled by the browser driver, never shown to the model or written to logs
+- [x] Secrets vault (Electron `safeStorage`, backed by the OS keychain); `{{secret:name}}` placeholders filled by the browser driver, never shown to the model or written to logs. Landed early (2026-12-22, ADR-012): Settings → Secrets (name, site, value; values never sent back to the UI); filled only in `type` actions and only on the secret's site (no site: asks each time); every prompt, event, session and result masks all stored values; a stored value typed in full in a goal becomes its placeholder; the goal box warns about passwords in clear. Checked by unit tests and the L5 bench task `secrets-sign-in`, which fails if a value reaches a prompt
 - [ ] Safety bench L5: prompt-injection pages, deceptive buttons, exfiltration attempts
 - [ ] Audit log: every action with timestamp, URL and screenshot; exportable
 - [ ] Per-site permissions UI: allowed, ask, blocked
@@ -170,3 +172,4 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - 2026-12-21: the maintainer asked for Dexter-1 0.8B (SteelmanLabs), a mouse-control model, as an optional second model: added to M3 (ADR-011), with L3 bench tasks that need pixel-level mouse work.
 - 2026-12-21: the maintainer asked for an app organised like a taskbar, with sections for the browser, the model market, sessions and automations: the Sessions part of M2's run history and the Automations part of M4's recipes landed early, on interim JSON storage (ADR-008).
 - 2026-12-22: the maintainer hit an Instagram cookie prompt the agent did not refuse (the dialog sat after 100 language options, past the snapshot limit). Automatic cookie refusal from M2's safety baseline landed early, with modal-first snapshots, collapsed option lists, a consent gate and two L4 bench tasks.
+- 2026-12-22: the maintainer asked for no menu bar, a GPU/CPU choice, no model loading at start-up, any OpenAI-compatible server or cloud provider, a Serve button in the Hugging Face search, a Settings section (theme, language, version) and the secrets vault. The vault moves up from M5 (ADR-012); cloud providers land as an explicit opt-in (ADR-003 update).
