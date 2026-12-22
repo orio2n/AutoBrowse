@@ -6,16 +6,59 @@ import { action, type Action } from './actions';
  * and bench tasks use it to script reference solutions. It maps one line to one action.
  */
 
+export interface CommandInfo {
+  /** The first word, as typed. */
+  verb: string;
+  syntax: string;
+  description: string;
+  example: string;
+}
+
+/** Every command, for help screens, completion and syntax hints. */
+export const COMMANDS: readonly CommandInfo[] = [
+  { verb: 'go', syntax: 'go <url>', description: 'open a page', example: 'go wikipedia.org' },
+  { verb: 'click', syntax: 'click <ref>', description: 'click element [ref]', example: 'click 3' },
+  {
+    verb: 'type',
+    syntax: 'type <ref> <text>',
+    description: 'replace the text of field [ref]',
+    example: 'type 2 Lyon',
+  },
+  {
+    verb: 'submit',
+    syntax: 'submit <ref> <text>',
+    description: 'type, then press Enter',
+    example: 'submit 2 Lyon',
+  },
+  {
+    verb: 'select',
+    syntax: 'select <ref> <option>',
+    description: 'choose an option in a drop-down list',
+    example: 'select 5 France',
+  },
+  {
+    verb: 'press',
+    syntax: 'press <key>',
+    description: KEY_NAMES.join(', '),
+    example: 'press Enter',
+  },
+  {
+    verb: 'scroll',
+    syntax: 'scroll up|down [ref]',
+    description: 'scroll the page or element [ref]',
+    example: 'scroll down',
+  },
+  {
+    verb: 'wait',
+    syntax: 'wait <seconds> [text]',
+    description: 'wait, or wait for text to appear',
+    example: 'wait 2 Results',
+  },
+];
+
 export const COMMAND_HELP = [
-  'go <url>               open a page',
-  'click <ref>            click element [ref]',
-  'type <ref> <text>      replace the text of field [ref]',
-  'submit <ref> <text>    type, then press Enter',
-  'select <ref> <option>  choose an option in a drop-down list',
-  'press <key>            ' + KEY_NAMES.join(', '),
-  'scroll up|down [ref]   scroll the page or element [ref]',
-  'wait <seconds> [text]  wait, or wait for text to appear',
-  '{ ...json }            any action as JSON',
+  ...COMMANDS.map((c) => `${c.syntax.padEnd(22)} ${c.description}`),
+  `${'{ ...json }'.padEnd(22)} any action as JSON`,
 ].join('\n');
 
 export class CommandError extends Error {

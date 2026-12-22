@@ -25,6 +25,7 @@ const api: AutoBrowseApi = {
   snapshot: () => ipcRenderer.invoke(IPC.snapshot),
   act: (action, options) => ipcRenderer.invoke(IPC.act, action, options),
   setBrowserBounds: (rect) => ipcRenderer.send(IPC.setBounds, rect),
+  highlight: (ref) => ipcRenderer.send(IPC.highlight, ref),
   onBrowserState: (listener) => subscribe<BrowserState>(IPC.browserState, listener),
 
   preferences: () => ipcRenderer.invoke(IPC.preferencesGet),

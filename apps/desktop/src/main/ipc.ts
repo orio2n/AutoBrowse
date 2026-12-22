@@ -72,6 +72,7 @@ const HANDLED_CHANNELS = [
 ];
 const LISTENED_CHANNELS = [
   IPC.setBounds,
+  IPC.highlight,
   IPC.downloadModel,
   IPC.cancelDownload,
   IPC.stopGoal,
@@ -437,6 +438,14 @@ export function registerIpc(ui: WebContents, services: Services): void {
   ui.once('destroyed', () => {
     unsubscribeSessions();
     unsubscribeAutomations();
+  });
+  // The console outlines the element under the mouse; never while the agent is acting.
+  ipcMain.on(IPC.highlight, (event, ref: unknown) => {
+    if (!fromUi(event) || agent.running) return;
+    if (ref === null) void driver.highlight(null).catch(() => undefined);
+    else if (typeof ref === 'number' && Number.isInteger(ref) && driver.element(ref)) {
+      void driver.highlight(ref).catch(() => undefined);
+    }
   });
   ipcMain.on(IPC.stopGoal, (event) => {
     if (fromUi(event)) agent.stop();

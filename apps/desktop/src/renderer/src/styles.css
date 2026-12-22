@@ -374,18 +374,197 @@ button.small {
 
 /* ── snapshot ───────────────────────────────────────────── */
 
-.snapshot {
-  max-height: 32%;
+/* ── console: what the model sees, and commands ─────────── */
+.commands > .snapshot {
+  flex: 3 1 0;
+  min-height: 160px;
+  display: flex;
+  flex-direction: column;
 }
 
-.snapshot pre {
-  margin: 0;
+.snapshot-tools input {
+  padding: 4px 8px;
+  font-size: 12.5px;
+}
+
+.snapshot-lines {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
   font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 4px -6px 0;
+}
+
+.snapshot-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+  min-height: 22px;
+}
+
+.snapshot-line:hover {
+  background: var(--active-bg);
+}
+
+.snapshot-line.marker .snapshot-rest {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.snapshot-role {
+  color: var(--muted);
+}
+
+.snapshot-name {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.snapshot-rest {
+  color: var(--accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ref-chip {
+  font: inherit;
+  font-size: 11px;
+  min-width: 26px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-text);
+  text-align: center;
+}
+
+.snapshot-actions {
+  margin-left: auto;
+  display: none;
+  gap: 3px;
+  font-family: system-ui, sans-serif;
+}
+
+.snapshot-line.actionable:hover .snapshot-actions {
+  display: inline-flex;
+}
+
+.snapshot-actions button.small {
+  padding: 0 7px;
   font-size: 11.5px;
-  line-height: 1.45;
-  white-space: pre;
-  color: var(--code-text);
+}
+
+.commands > .terminal {
+  flex: 2 1 0;
+  min-height: 170px;
+  display: flex;
+  flex-direction: column;
+}
+
+.terminal-log {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0;
+}
+
+.terminal-line {
+  display: flex;
+  flex-direction: column;
+  font-size: 12.5px;
+  margin: 0;
+}
+
+.terminal-line.info {
+  font-family: var(--mono);
+  white-space: pre-wrap;
+  color: var(--muted);
+}
+
+.terminal-command {
+  font-family: var(--mono);
+  background: none;
+  color: var(--text);
+  padding: 0;
+  text-align: left;
+}
+
+.terminal-line.ok .terminal-result {
+  color: var(--ok);
+}
+
+.terminal-line.error .terminal-result {
+  color: var(--error);
+  white-space: pre-wrap;
+}
+
+.terminal-result {
+  padding-left: 12px;
+}
+
+.command-help {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.command-help td {
+  padding: 1px 10px 1px 0;
+  vertical-align: top;
+}
+
+.terminal-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  padding: 0 8px;
+}
+
+.terminal-input:focus-within {
+  border-color: var(--accent);
+}
+
+.terminal-input .prompt {
+  color: var(--accent);
+  font-family: var(--mono);
+  font-weight: 700;
+}
+
+.terminal-input input {
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: var(--mono);
+  font-size: 13px;
+  padding: 7px 0;
+}
+
+.terminal-input input:focus {
+  outline: none;
+}
+
+.command-hint {
+  margin-top: 3px;
+  min-height: 16px;
+}
+
+kbd {
+  font-family: var(--mono);
+  font-size: 0.85em;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 4px;
 }
 
 .servers {

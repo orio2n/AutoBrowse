@@ -19,6 +19,7 @@ export const IPC = {
   snapshot: 'browser:snapshot',
   act: 'browser:act',
   setBounds: 'browser:set-bounds',
+  highlight: 'browser:highlight',
   browserState: 'browser:state',
   modelsState: 'models:state',
   modelsChanged: 'models:changed',
@@ -398,6 +399,8 @@ export interface AutoBrowseApi {
   /** Run one action. Gated actions come back as `needs-confirmation` until sent with `confirmed`. */
   act(action: Action, options?: { confirmed?: boolean }): Promise<ActResult>;
   setBrowserBounds(rect: Rect): void;
+  /** Outline element [ref] of the latest snapshot in the page; null clears it. */
+  highlight(ref: number | null): void;
   onBrowserState(listener: (state: BrowserState) => void): () => void;
 
   modelsState(options?: { refreshServers?: boolean }): Promise<ModelsState>;

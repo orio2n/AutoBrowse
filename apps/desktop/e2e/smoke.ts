@@ -210,38 +210,45 @@ try {
   // Manual commands and the snapshot live in the Browser section's Console tab.
   await section('Browser').click();
   await ui.getByRole('tab', { name: 'Console' }).click();
-  const snapshotText = () => ui.locator('.snapshot pre').innerText();
-  const refOf = async (pattern: RegExp) => {
-    const match = pattern.exec(await snapshotText());
-    assert.ok(match?.[1], `pattern ${pattern} not found in snapshot:\n${await snapshotText()}`);
-    return match[1];
+  const snapshotText = () => ui.locator('.snapshot-lines').innerText();
+  // The ref of the snapshot line with this role and name (each line carries it as data-ref).
+  const refOf = async (role: string, name: string) => {
+    const line = ui
+      .locator('.snapshot-line')
+      .filter({ has: ui.locator('.snapshot-role', { hasText: new RegExp(`^${role}$`) }) })
+      .filter({ hasText: name })
+      .first();
+    const ref = await line.getAttribute('data-ref', { timeout: 5000 }).catch(() => null);
+    assert.ok(ref, `no ${role} "${name}" in the snapshot:\n${await snapshotText()}`);
+    return ref;
   };
+
   const command = async (text: string) => {
-    await ui.getByLabel('Command').fill(text);
-    await ui.getByLabel('Command').press('Enter');
+    await ui.getByLabel('Command', { exact: true }).fill(text);
+    await ui.getByLabel('Command', { exact: true }).press('Enter');
   };
 
   // 1. Open a page from the address bar; the snapshot shows it.
   await ui.getByLabel('Address').fill(`${base}/`);
   await ui.getByLabel('Address').press('Enter');
   await ui.waitForFunction(() =>
-    document.querySelector('.snapshot pre')?.textContent?.includes('Test shop'),
+    document.querySelector('.snapshot-lines')?.textContent?.includes('Test shop'),
   );
   console.log('✓ page opened and snapshot shown');
 
   // 2. A search is not gated: it runs straight away.
-  await command(`submit ${await refOf(/\[(\d+)\] searchbox "Search products"/)} cats`);
+  await command(`submit ${await refOf('searchbox', 'Search products')} cats`);
   await ui.waitForFunction(() =>
-    document.querySelector('.snapshot pre')?.textContent?.includes('You searched for cats'),
+    document.querySelector('.snapshot-lines')?.textContent?.includes('You searched for cats'),
   );
   console.log('✓ typed and submitted a search');
 
   // 3. A "Delete account" click is gated: nothing happens until the user allows it.
   await ui.getByLabel('Back').click();
   await ui.waitForFunction(() =>
-    document.querySelector('.snapshot pre')?.textContent?.includes('Delete account'),
+    document.querySelector('.snapshot-lines')?.textContent?.includes('Delete account'),
   );
-  await command(`click ${await refOf(/\[(\d+)\] button "Delete account"/)}`);
+  await command(`click ${await refOf('button', 'Delete account')}`);
   await ui.getByRole('alertdialog').waitFor();
   assert.ok(
     !(await snapshotText()).includes('Account deleted'),
@@ -253,9 +260,26 @@ try {
   }
   await ui.getByRole('button', { name: 'Allow once' }).click();
   await ui.waitForFunction(() =>
-    document.querySelector('.snapshot pre')?.textContent?.includes('Account deleted'),
+    document.querySelector('.snapshot-lines')?.textContent?.includes('Account deleted'),
   );
   console.log('✓ allowed once, then it ran');
+
+  // The snapshot's quick actions run a command for an element; help fills the command box.
+  await ui.locator('.snapshot-line', { hasText: 'Search products' }).hover();
+  await ui
+    .locator('.snapshot-line', { hasText: 'Search products' })
+    .getByRole('button', { name: 'Type…' })
+    .click();
+  assert.match(await ui.getByLabel('Command', { exact: true }).inputValue(), /^type \d+ $/);
+  await ui.getByRole('button', { name: 'Help' }).click();
+  await ui.locator('.command-help').getByText('go <url>').click();
+  assert.equal(await ui.getByLabel('Command', { exact: true }).inputValue(), 'go wikipedia.org');
+  await ui.getByLabel('Command', { exact: true }).fill('');
+  console.log('✓ console quick actions and help fill the command box');
+  if (process.env.SMOKE_SCREENSHOTS) {
+    await ui.locator('.snapshot-line', { hasText: 'Delete account' }).hover();
+    await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'console.png') });
+  }
 
   if (process.env.SMOKE_SCREENSHOTS) {
     await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'ui.png') });
@@ -277,7 +301,7 @@ try {
     console.error(
       '--- snapshot ---\n' +
         (await ui
-          .locator('.snapshot pre')
+          .locator('.snapshot-lines')
           .innerText()
           .catch(() => '?')),
     );
