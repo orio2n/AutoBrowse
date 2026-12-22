@@ -45,3 +45,8 @@ export function automationsPath(): string {
 export function providerKeysPath(): string {
   return join(dataDir(), 'provider-keys.json');
 }
+
+/** Settings → theme and language. */
+export function preferencesPath(): string {
+  return join(dataDir(), 'preferences.json');
+}

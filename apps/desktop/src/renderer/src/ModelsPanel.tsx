@@ -473,7 +473,7 @@ function ProviderForm({
       </label>
       {preset?.keyUrl && (
         <a className="hint small" href={preset.keyUrl} target="_blank" rel="noreferrer">
-          Get a {preset.label} key
+          Where to get an API key for {preset.label}
         </a>
       )}
       {error && <p className="error-text">{error}</p>}

@@ -7,6 +7,7 @@ import {
   type BrowserState,
   type DexterView,
   type ModelsState,
+  type Preferences,
   type SessionSummaryView,
 } from '../shared/ipc';
 
@@ -25,6 +26,11 @@ const api: AutoBrowseApi = {
   act: (action, options) => ipcRenderer.invoke(IPC.act, action, options),
   setBrowserBounds: (rect) => ipcRenderer.send(IPC.setBounds, rect),
   onBrowserState: (listener) => subscribe<BrowserState>(IPC.browserState, listener),
+
+  preferences: () => ipcRenderer.invoke(IPC.preferencesGet),
+  setPreferences: (patch) => ipcRenderer.invoke(IPC.preferencesSet, patch),
+  onPreferencesChanged: (listener) => subscribe<Preferences>(IPC.preferencesChanged, listener),
+  appInfo: () => ipcRenderer.invoke(IPC.appInfo),
 
   modelsState: (options) => ipcRenderer.invoke(IPC.modelsState, options),
   onModelsChanged: (listener) => subscribe<ModelsState>(IPC.modelsChanged, listener),

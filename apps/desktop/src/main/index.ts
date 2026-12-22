@@ -1,16 +1,18 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BaseWindow, Menu, shell, WebContentsView } from 'electron';
+import { app, BaseWindow, Menu, nativeTheme, shell, WebContentsView } from 'electron';
 import { IPC } from '../shared/ipc';
 import { AgentRunner } from './agent-runner';
 import { AutomationBrowser } from './automation-browser';
 import { DexterService } from './dexter';
 import { registerIpc } from './ipc';
+import { PreferencesStore } from './preferences';
 import { ModelService } from './models';
 import {
   automationsPath,
   dexterSettingsPath,
   modelsDir,
+  preferencesPath,
   providerKeysPath,
   runtimesDir,
   sessionsPath,
@@ -34,6 +36,7 @@ const dexter = new DexterService(modelsDir(), runtimesDir(), dexterSettingsPath(
   restore: () => models.reload(),
 });
 const sessions = new SessionStore(sessionsPath());
+const preferences = new PreferencesStore(preferencesPath());
 const automations = new AutomationStore(automationsPath());
 
 function createWindow(): void {
@@ -43,7 +46,7 @@ function createWindow(): void {
     minWidth: 960,
     minHeight: 600,
     title: 'AutoBrowse',
-    backgroundColor: '#f5f4f0',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1a18' : '#f5f4f0',
   });
 
   // The UI covers the whole window; the automation browser sits on top of the area the UI
@@ -70,7 +73,15 @@ function createWindow(): void {
   const agent = new AgentRunner(browser, models, dexter, sessions, automations, (event) => {
     if (!ui.webContents.isDestroyed()) ui.webContents.send(IPC.agentEvent, event);
   });
-  registerIpc(ui.webContents, { browser, models, dexter, sessions, automations, agent });
+  registerIpc(ui.webContents, {
+    browser,
+    models,
+    dexter,
+    sessions,
+    automations,
+    agent,
+    preferences,
+  });
 
   // Links in our own UI open in the user's default browser, never inside the app.
   ui.webContents.setWindowOpenHandler(({ url }) => {
@@ -106,6 +117,7 @@ function setMenu(): void {
 
 void app.whenReady().then(() => {
   setMenu();
+  preferences.apply();
   createWindow();
   void models.init();
   void dexter.init();

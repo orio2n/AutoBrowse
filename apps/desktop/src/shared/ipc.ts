@@ -40,6 +40,10 @@ export const IPC = {
   automationsDelete: 'automations:delete',
   automationsRun: 'automations:run',
   automationsChanged: 'automations:changed',
+  preferencesGet: 'preferences:get',
+  preferencesSet: 'preferences:set',
+  preferencesChanged: 'preferences:changed',
+  appInfo: 'app:info',
   runGoal: 'agent:run',
   stopGoal: 'agent:stop',
   answerAgent: 'agent:answer',
@@ -195,6 +199,25 @@ export interface HubFileView {
   fit: Fit;
 }
 
+// ── settings ───────────────────────────────────────────────────────────────
+
+export type ThemeChoice = 'system' | 'light' | 'dark';
+
+export interface Preferences {
+  theme: ThemeChoice;
+  /** The interface language. English only for now. */
+  language: 'en';
+}
+
+export interface AppInfo {
+  version: string;
+  electron: string;
+  chromium: string;
+  node: string;
+  platform: string;
+  dataDir: string;
+}
+
 // ── mouse model (Dexter-1) ─────────────────────────────────────────────────
 
 export type DexterStatus = 'off' | 'installing' | 'starting' | 'ready' | 'error';
@@ -286,6 +309,10 @@ export type AgentEventView =
 
 /** What the preload script exposes to the UI as `window.autobrowse`. */
 export interface AutoBrowseApi {
+  preferences(): Promise<Preferences>;
+  setPreferences(patch: Partial<Preferences>): Promise<Preferences>;
+  onPreferencesChanged(listener: (value: Preferences) => void): () => void;
+  appInfo(): Promise<AppInfo>;
   navigate(url: string): Promise<void>;
   goBack(): Promise<void>;
   goForward(): Promise<void>;

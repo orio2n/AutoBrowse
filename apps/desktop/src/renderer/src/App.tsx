@@ -7,6 +7,7 @@ import { CommandsPanel } from './CommandsPanel';
 import { ModelsPanel } from './ModelsPanel';
 import { Nav, SECTIONS, type Section } from './Nav';
 import { SessionsView } from './SessionsView';
+import { SettingsView, useTheme } from './SettingsView';
 
 type PanelTab = 'agent' | 'console';
 
@@ -25,6 +26,7 @@ export function App() {
   const [address, setAddress] = useState('');
   const [pageVersion, setPageVersion] = useState(0);
   const viewport = useRef<HTMLDivElement>(null);
+  useTheme();
 
   // Keep the embedded browser exactly over the viewport area. In other sections the viewport is
   // hidden, its box is empty, and so is the browser's: it disappears until the user comes back.
@@ -76,7 +78,7 @@ export function App() {
     [],
   );
 
-  // Ctrl+1…4 switch sections, like tabs in a browser.
+  // Ctrl+1…5 switch sections, like tabs in a browser.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -205,6 +207,10 @@ export function App() {
 
       <div className="section scroll" hidden={section !== 'automations'}>
         <AutomationsView onRun={showBrowser} ready={ready} />
+      </div>
+
+      <div className="section scroll" hidden={section !== 'settings'}>
+        <SettingsView />
       </div>
     </div>
   );

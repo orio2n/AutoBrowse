@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export type Section = 'browser' | 'models' | 'sessions' | 'automations';
+export type Section = 'browser' | 'models' | 'sessions' | 'automations' | 'settings';
 
 const ICONS: Record<Section, ReactNode> = {
   browser: (
@@ -26,6 +26,12 @@ const ICONS: Record<Section, ReactNode> = {
       <path d="M13 3L5 13h6l-1 8 8-10h-6z" />
     </svg>
   ),
+  settings: (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" />
+    </svg>
+  ),
 };
 
 export const SECTIONS: { id: Section; label: string; hint: string }[] = [
@@ -33,6 +39,7 @@ export const SECTIONS: { id: Section; label: string; hint: string }[] = [
   { id: 'models', label: 'Models', hint: 'Download and choose models (Ctrl+2)' },
   { id: 'sessions', label: 'Sessions', hint: 'Every goal you ran (Ctrl+3)' },
   { id: 'automations', label: 'Automations', hint: 'Saved goals to run again (Ctrl+4)' },
+  { id: 'settings', label: 'Settings', hint: 'Theme, secrets and version (Ctrl+5)' },
 ];
 
 /** The app's main navigation: a narrow bar of sections, like a taskbar. */
@@ -57,7 +64,7 @@ export function Nav({
         <button
           key={item.id}
           type="button"
-          className={`nav-item ${section === item.id ? 'selected' : ''}`}
+          className={`nav-item ${section === item.id ? 'selected' : ''} ${item.id === 'settings' ? 'bottom' : ''}`}
           aria-current={section === item.id ? 'page' : undefined}
           title={item.hint}
           onClick={() => onSelect(item.id)}

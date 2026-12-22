@@ -8,11 +8,13 @@ import {
 import { normalizeUrl } from '@autobrowse/browser';
 import { CLOUD_PROVIDERS } from '@autobrowse/inference';
 import { errorMessage } from '@autobrowse/shared';
-import { ipcMain, type WebContents } from 'electron';
+import { app, ipcMain, type WebContents } from 'electron';
 import {
   IPC,
   type ActiveModelChoice,
   type ActResult,
+  type AppInfo,
+  type Preferences,
   type ModelSourceView,
   type Rect,
   type RemoteProviderInput,
@@ -23,6 +25,8 @@ import type { AgentRunner } from './agent-runner';
 import type { AutomationBrowser } from './automation-browser';
 import type { DexterService } from './dexter';
 import type { ModelService } from './models';
+import { dataDir } from './paths';
+import type { PreferencesStore } from './preferences';
 import { nameFromGoal, type AutomationStore, type SessionStore } from './store';
 
 const HANDLED_CHANNELS = [
@@ -55,6 +59,9 @@ const HANDLED_CHANNELS = [
   IPC.automationsDelete,
   IPC.automationsRun,
   IPC.runGoal,
+  IPC.preferencesGet,
+  IPC.preferencesSet,
+  IPC.appInfo,
 ];
 const LISTENED_CHANNELS = [
   IPC.setBounds,
@@ -116,11 +123,12 @@ export interface Services {
   sessions: SessionStore;
   automations: AutomationStore;
   agent: AgentRunner;
+  preferences: PreferencesStore;
 }
 
 /** Wire the UI to the automation browser, the models and the agent. Call once per window. */
 export function registerIpc(ui: WebContents, services: Services): void {
-  const { browser, models, dexter, sessions, automations, agent } = services;
+  const { browser, models, dexter, sessions, automations, agent, preferences } = services;
   for (const channel of HANDLED_CHANNELS) ipcMain.removeHandler(channel);
   for (const channel of LISTENED_CHANNELS) ipcMain.removeAllListeners(channel);
 
@@ -214,6 +222,30 @@ export function registerIpc(ui: WebContents, services: Services): void {
       height: Math.max(0, Math.round(rect.height)),
     });
   });
+
+  // ── settings ─────────────────────────────────────────────────────────────
+
+  ipcMain.handle(IPC.preferencesGet, (event) => (fromUi(event) ? preferences.get() : undefined));
+  ipcMain.handle(IPC.preferencesSet, (event, patch: unknown) => {
+    if (!fromUi(event) || !patch || typeof patch !== 'object') return undefined;
+    return preferences.set(patch as Partial<Preferences>);
+  });
+  ipcMain.handle(IPC.appInfo, (event): AppInfo | undefined =>
+    fromUi(event)
+      ? {
+          version: app.getVersion(),
+          electron: process.versions.electron,
+          chromium: process.versions.chrome,
+          node: process.versions.node,
+          platform: `${process.platform} ${process.arch}`,
+          dataDir: dataDir(),
+        }
+      : undefined,
+  );
+  const unsubscribePreferences = preferences.onChange((value) => {
+    if (!ui.isDestroyed()) ui.send(IPC.preferencesChanged, value);
+  });
+  ui.once('destroyed', unsubscribePreferences);
 
   // ── models ───────────────────────────────────────────────────────────────
 
