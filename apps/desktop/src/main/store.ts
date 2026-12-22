@@ -4,10 +4,13 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname } from 'node:path';
 import type {
   AutomationInput,
+  AutomationPlan,
   AutomationView,
   SessionStepView,
   SessionSummaryView,
   SessionView,
+  Workflow,
+  WorkflowRunView,
 } from '../shared/ipc';
 
 /**
@@ -183,12 +186,105 @@ export class SessionStore {
   }
 }
 
+const MAX_HISTORY = 20;
+
+/** A block id: short, unique enough within one workflow. */
+export function nodeId(): string {
+  return randomUUID().slice(0, 8);
+}
+
+/**
+ * Bring an automation from the file up to date. Automations saved before workflows were a goal,
+ * a start page and maybe a plan: they become a manual workflow with one run block.
+ */
+function migrate(raw: Record<string, unknown>): AutomationView {
+  const base = raw as unknown as AutomationView & {
+    goal?: string;
+    startUrl?: string;
+    plan?: AutomationPlan;
+    lastRun?: { sessionId?: string; status: string; at: string } & Partial<WorkflowRunView>;
+  };
+  let workflow = base.workflow;
+  if (!workflow) {
+    workflow = {
+      trigger: { kind: 'manual' },
+      nodes: [
+        {
+          id: nodeId(),
+          kind: 'run',
+          goal: base.goal ?? '',
+          ...(base.startUrl ? { startUrl: base.startUrl } : {}),
+          mode: base.plan ? 'saved' : 'direct',
+          ...(base.plan ? { plan: base.plan } : {}),
+          onFailure: 'stop',
+        },
+      ],
+    };
+  }
+  const lastRun: WorkflowRunView | undefined = base.lastRun
+    ? {
+        at: base.lastRun.at,
+        trigger: base.lastRun.trigger ?? 'manual',
+        status: (base.lastRun.status as WorkflowRunView['status']) ?? 'done',
+        message: base.lastRun.message ?? '',
+        sessionIds:
+          base.lastRun.sessionIds ?? (base.lastRun.sessionId ? [base.lastRun.sessionId] : []),
+      }
+    : undefined;
+  return {
+    id: base.id,
+    name: base.name,
+    workflow,
+    enabled: base.enabled ?? true,
+    catchUp: base.catchUp ?? true,
+    createdAt: base.createdAt,
+    updatedAt: base.updatedAt,
+    ...(base.fromSessionId ? { fromSessionId: base.fromSessionId } : {}),
+    runs: base.runs ?? 0,
+    ...(lastRun ? { lastRun } : {}),
+    history: base.history ?? (lastRun ? [lastRun] : []),
+    ...(base.nextRunAt ? { nextRunAt: base.nextRunAt } : {}),
+  };
+}
+
+/** A one-block workflow from a past run: its goal, start page and the plan it followed. */
+export function workflowFromSession(session: SessionView): Workflow {
+  const plan = session.plan
+    ? {
+        steps: session.plan.steps
+          .filter((step) => step.status !== 'skipped')
+          .map((step) => ({ instruction: step.instruction, expect: step.expect })),
+        domains: session.plan.domains,
+      }
+    : undefined;
+  const saved = plan && plan.steps.length > 0;
+  return {
+    trigger: { kind: 'manual' },
+    nodes: [
+      {
+        id: nodeId(),
+        kind: 'run',
+        goal: session.goal,
+        ...(session.startUrl ? { startUrl: session.startUrl } : {}),
+        mode: saved ? 'saved' : 'direct',
+        ...(saved ? { plan } : {}),
+        onFailure: 'stop',
+      },
+    ],
+  };
+}
+
+/** Automations: workflows with a trigger and blocks, their runs, and when they run next. */
 export class AutomationStore {
   private automations: AutomationView[];
   private readonly listeners = new Listeners<AutomationView[]>();
+  /** Runtime state, never written to the file. */
+  private readonly runtime = new Map<string, { runningNode?: number; queued?: boolean }>();
 
   constructor(private readonly file: string) {
-    this.automations = readJson<AutomationView[]>(file, []);
+    this.automations = readJson<Record<string, unknown>[]>(file, [])
+      .filter((raw) => raw && typeof raw === 'object' && typeof raw.id === 'string')
+      .map(migrate);
   }
 
   onChange(listener: (automations: AutomationView[]) => void): () => void {
@@ -196,60 +292,83 @@ export class AutomationStore {
   }
 
   list(): AutomationView[] {
-    return this.automations;
+    return this.automations.map((a) => ({ ...a, ...this.runtime.get(a.id) }));
   }
 
   get(id: string): AutomationView | undefined {
-    return this.automations.find((a) => a.id === id);
+    const automation = this.automations.find((a) => a.id === id);
+    return automation ? { ...automation, ...this.runtime.get(id) } : undefined;
   }
 
   /** Create (no id) or update an automation. */
-  /**
-   * Create or update an automation. On update, `removePlan` drops the saved plan; otherwise the
-   * plan is kept unless a new one is given.
-   */
-  save(
-    input: AutomationInput & { id?: string; fromSessionId?: string; removePlan?: boolean },
-  ): AutomationView {
+  save(input: AutomationInput & { id?: string; fromSessionId?: string }): AutomationView {
     const now = new Date().toISOString();
-    const existing = input.id ? this.get(input.id) : undefined;
+    const existing = input.id ? this.automations.find((a) => a.id === input.id) : undefined;
     if (existing) {
       existing.name = input.name;
-      existing.goal = input.goal;
-      if (input.startUrl) existing.startUrl = input.startUrl;
-      else delete existing.startUrl;
-      if (input.plan) existing.plan = input.plan;
-      else if (input.removePlan) delete existing.plan;
+      existing.workflow = input.workflow;
+      existing.enabled = input.enabled;
+      existing.catchUp = input.catchUp;
       existing.updatedAt = now;
+      // The schedule may have changed: the scheduler plans the next run again.
+      delete existing.nextRunAt;
       this.changed();
-      return existing;
+      return this.get(existing.id)!;
     }
     const automation: AutomationView = {
       id: randomUUID(),
       name: input.name,
-      goal: input.goal,
-      ...(input.startUrl ? { startUrl: input.startUrl } : {}),
-      ...(input.plan ? { plan: input.plan } : {}),
+      workflow: input.workflow,
+      enabled: input.enabled,
+      catchUp: input.catchUp,
       ...(input.fromSessionId ? { fromSessionId: input.fromSessionId } : {}),
       createdAt: now,
       updatedAt: now,
       runs: 0,
+      history: [],
     };
     this.automations = [automation, ...this.automations];
     this.changed();
     return automation;
   }
 
-  recordRun(id: string, run: { sessionId: string; status: string }): void {
-    const automation = this.get(id);
+  setEnabled(id: string, enabled: boolean): void {
+    const automation = this.automations.find((a) => a.id === id);
+    if (!automation) return;
+    automation.enabled = enabled;
+    delete automation.nextRunAt;
+    this.changed();
+  }
+
+  /** Remember when the schedule runs next (kept in the file, to notice a missed run). */
+  setNextRun(id: string, at: Date | null): void {
+    const automation = this.automations.find((a) => a.id === id);
+    if (!automation) return;
+    const next = at?.toISOString();
+    if (automation.nextRunAt === next) return;
+    if (next) automation.nextRunAt = next;
+    else delete automation.nextRunAt;
+    this.changed();
+  }
+
+  setRuntime(id: string, state: { runningNode?: number; queued?: boolean }): void {
+    if (state.runningNode === undefined && !state.queued) this.runtime.delete(id);
+    else this.runtime.set(id, state);
+    this.listeners.emit(this.list());
+  }
+
+  recordRun(id: string, run: WorkflowRunView): void {
+    const automation = this.automations.find((a) => a.id === id);
     if (!automation) return;
     automation.runs += 1;
-    automation.lastRun = { ...run, at: new Date().toISOString() };
+    automation.lastRun = run;
+    automation.history = [run, ...automation.history].slice(0, MAX_HISTORY);
     this.changed();
   }
 
   delete(id: string): void {
     this.automations = this.automations.filter((a) => a.id !== id);
+    this.runtime.delete(id);
     this.changed();
   }
 

@@ -65,6 +65,22 @@ export function SettingsView() {
       <Secrets />
 
       <section>
+        <h3>Background</h3>
+        <label className="field">
+          <input
+            type="checkbox"
+            checked={preferences?.runInBackground ?? true}
+            onChange={(e) => void api.setPreferences({ runInBackground: e.target.checked })}
+          />
+          Keep AutoBrowse running in the tray when its window is closed, so scheduled automations
+          still run
+        </label>
+        <p className="hint">
+          Only while at least one automation is scheduled. Quit from the tray icon's menu.
+        </p>
+      </section>
+
+      <section>
         <h3>Language</h3>
         <div className="field">
           <label htmlFor="language" className="label">

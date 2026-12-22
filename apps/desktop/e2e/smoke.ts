@@ -131,19 +131,34 @@ try {
   await ui.getByText('No sessions yet').waitFor();
   await section('Automations').click();
   await ui.getByRole('button', { name: 'New automation' }).click();
-  await ui.getByPlaceholder('e.g. Lyon population').fill('Shop search');
-  await ui.getByPlaceholder(/What is the population/).fill('Search the shop for cats');
-  await ui.getByPlaceholder('e.g. fr.wikipedia.org').fill(`${base}/`);
-  await ui.getByRole('button', { name: 'Save' }).click();
+  await ui.getByPlaceholder(/Morning price check/).fill('Shop search');
+  await ui.getByLabel('Goal of block 1').fill('Search the shop for cats');
+  await ui.getByLabel('Start page of block 1').fill(`${base}/`);
+  // A schedule: two times a day, not on Saturdays; then a notification block at the end.
+  await ui.getByRole('radio', { name: 'On a schedule' }).click();
+  await ui.getByRole('button', { name: '+ Add a time' }).click();
+  await ui.getByRole('button', { name: 'Sat', exact: true }).click();
+  await ui.getByRole('button', { name: 'Add a block at the end' }).click();
+  await ui.getByRole('menuitem', { name: /Notify me/ }).click();
+  await ui.getByLabel('Block 2: Notify me').waitFor();
+  if (process.env.SMOKE_SCREENSHOTS) {
+    await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'workflow-editor.png') });
+  }
+  await ui.getByRole('button', { name: 'Save', exact: true }).click();
   await ui.getByText('Shop search').waitFor();
+  await ui.getByText('At 09:00, 12:00, Mon, Tue, Wed, Thu, Fri, Sun').waitFor();
+  await ui.getByText(/Next: (today|tomorrow|\w{3})/).waitFor({ timeout: 5000 });
+  if (process.env.SMOKE_SCREENSHOTS) {
+    await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'automations.png') });
+  }
   await ui.getByRole('button', { name: 'Edit' }).click();
-  await ui.getByPlaceholder('e.g. Lyon population').fill('Cat search');
-  await ui.getByRole('button', { name: 'Save' }).click();
+  await ui.getByPlaceholder(/Morning price check/).fill('Cat search');
+  await ui.getByRole('button', { name: 'Save', exact: true }).click();
   await ui.getByText('Cat search').waitFor();
   ui.once('dialog', (dialog) => void dialog.accept());
   await ui.getByRole('button', { name: 'Delete' }).click();
   await ui.getByText('No automations yet').waitFor();
-  console.log('✓ automations created, renamed and deleted; sessions start empty');
+  console.log('✓ scheduled workflow built, planned, renamed and deleted; sessions start empty');
 
   // A secret is stored by name and site; its value never comes back to the UI.
   await section('Settings').click();
@@ -200,8 +215,21 @@ try {
   console.log('✓ plan made, edited and run step by step');
   await ui.getByRole('button', { name: 'Save as automation' }).last().click();
   await section('Automations').click();
-  await ui.getByText('2-step plan', { exact: false }).waitFor();
+  await ui.getByRole('button', { name: 'Edit' }).click();
+  assert.equal(
+    await ui.getByRole('radio', { name: 'Saved plan (2 steps)' }).getAttribute('aria-checked'),
+    'true',
+  );
+  await ui.getByRole('button', { name: 'Cancel' }).click();
   console.log('✓ a plan run saved as an automation keeps its plan');
+  // Run it from Automations: the workflow engine replays the plan through the agent.
+  await ui.getByRole('button', { name: 'Run now' }).click();
+  await section('Automations').click();
+  await ui
+    .locator('.automation')
+    .getByText(/last .*: Done/)
+    .waitFor({ timeout: 30_000 });
+  console.log('✓ the automation ran and recorded its result');
   await section('Browser').click();
   if (process.env.SMOKE_SCREENSHOTS) {
     await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'plan.png') });

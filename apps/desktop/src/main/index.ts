@@ -1,6 +1,16 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BaseWindow, Menu, nativeTheme, shell, WebContentsView } from 'electron';
+import {
+  app,
+  BaseWindow,
+  Menu,
+  nativeImage,
+  nativeTheme,
+  Notification,
+  shell,
+  Tray,
+  WebContentsView,
+} from 'electron';
 import { IPC } from '../shared/ipc';
 import { AgentRunner } from './agent-runner';
 import { AutomationBrowser } from './automation-browser';
@@ -23,6 +33,7 @@ import {
 } from './paths';
 import { AutomationStore, SessionStore } from './store';
 import { EncryptedStore } from './vault';
+import { Scheduler, WorkflowEngine } from './workflows';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -43,15 +54,71 @@ const preferences = new PreferencesStore(preferencesPath());
 const secrets = new SecretVault(secretsPath(), new EncryptedStore(secretValuesPath()));
 const automations = new AutomationStore(automationsPath());
 
+const icon = nativeImage.createFromPath(join(here, '../../resources/tray.png'));
+let mainWindow: BaseWindow | null = null;
+let scheduler: Scheduler | null = null;
+let tray: Tray | null = null;
+/** Set when the user really quits, so closing the window no longer hides it in the tray. */
+let quitting = false;
+let toldAboutTray = false;
+
+function showWindow(): void {
+  if (!mainWindow) {
+    createWindow();
+    return;
+  }
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+/** A desktop notification; clicking it brings the window back. */
+function notify(title: string, body: string): void {
+  if (!Notification.isSupported()) return;
+  const notification = new Notification({ title, body: body.slice(0, 250), icon });
+  notification.on('click', showWindow);
+  notification.show();
+}
+
+/** The tray icon: AutoBrowse keeps running there for scheduled automations. */
+function updateTray(): void {
+  if (!tray) {
+    tray = new Tray(icon);
+    tray.setToolTip('AutoBrowse');
+    tray.on('click', showWindow);
+  }
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Open AutoBrowse', click: showWindow },
+      {
+        label: 'Pause scheduled automations',
+        type: 'checkbox',
+        checked: scheduler?.isPaused ?? false,
+        click: (item) => {
+          scheduler?.setPaused(item.checked);
+          updateTray();
+        },
+      },
+      { type: 'separator' },
+      {
+        label: 'Quit AutoBrowse',
+        click: () => {
+          quitting = true;
+          app.quit();
+        },
+      },
+    ]),
+  );
+}
+
 function createWindow(): void {
-  const window = new BaseWindow({
+  const window = (mainWindow = new BaseWindow({
     width: 1440,
     height: 900,
     minWidth: 960,
     minHeight: 600,
     title: 'AutoBrowse',
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1a18' : '#f5f4f0',
-  });
+  }));
 
   // The UI covers the whole window; the automation browser sits on top of the area the UI
   // reserves for it, and the UI reports that area's bounds over IPC.
@@ -74,17 +141,23 @@ function createWindow(): void {
   layout();
   window.on('resize', layout);
 
-  const agent = new AgentRunner(
-    browser,
-    models,
-    dexter,
-    sessions,
-    automations,
-    secrets,
-    (event) => {
-      if (!ui.webContents.isDestroyed()) ui.webContents.send(IPC.agentEvent, event);
-    },
-  );
+  const agent = new AgentRunner(browser, models, dexter, sessions, secrets, (event) => {
+    if (!ui.webContents.isDestroyed()) ui.webContents.send(IPC.agentEvent, event);
+    // A run waiting for the user while the window is hidden or in the background: tell them.
+    if (event.type === 'request' && (!window.isVisible() || !window.isFocused())) {
+      notify(
+        'AutoBrowse is waiting for you',
+        event.request.kind === 'confirm'
+          ? `${event.request.gate.reason}. Open AutoBrowse to allow or refuse it.`
+          : event.request.kind === 'ask'
+            ? event.request.question
+            : `Step ${event.request.index + 1} did not work: ${event.request.message}`,
+      );
+    }
+  });
+  const workflows = new WorkflowEngine(automations, agent, { notify });
+  scheduler = new Scheduler(automations, workflows);
+  scheduler.start();
   registerIpc(ui.webContents, {
     browser,
     models,
@@ -94,6 +167,7 @@ function createWindow(): void {
     agent,
     preferences,
     secrets,
+    workflows,
   });
 
   // Links in our own UI open in the user's default browser, never inside the app.
@@ -107,8 +181,25 @@ function createWindow(): void {
   if (devServer) void ui.webContents.loadURL(devServer);
   else void ui.webContents.loadFile(join(here, '../renderer/index.html'));
 
+  // With scheduled automations, closing the window keeps AutoBrowse running in the tray.
+  window.on('close', (event) => {
+    if (quitting || !preferences.get().runInBackground || !scheduler?.hasSchedules()) return;
+    event.preventDefault();
+    window.hide();
+    if (!toldAboutTray) {
+      toldAboutTray = true;
+      notify(
+        'AutoBrowse keeps running',
+        'Your scheduled automations run from the tray icon. Quit from its menu to stop them.',
+      );
+    }
+  });
+
   window.on('closed', () => {
     agent.stop();
+    scheduler?.dispose();
+    scheduler = null;
+    mainWindow = null;
     ui.webContents.close();
     browser.contents.close();
   });
@@ -128,19 +219,30 @@ function setMenu(): void {
   );
 }
 
+// One AutoBrowse at a time in an installed build: a second launch shows the first one, so two
+// schedulers never run the same automations. Development builds may run beside each other.
+if (app.isPackaged && !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', showWindow);
+}
+
 void app.whenReady().then(() => {
   setMenu();
   preferences.apply();
   createWindow();
+  updateTray();
   void models.init();
   void dexter.init();
-  app.on('activate', () => {
-    if (BaseWindow.getAllWindows().length === 0) createWindow();
-  });
+  app.on('activate', showWindow);
 });
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('before-quit', () => {
+  quitting = true;
 });
 
 app.on('will-quit', () => {

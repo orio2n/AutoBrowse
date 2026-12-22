@@ -46,8 +46,10 @@ export const IPC = {
   sessionsChanged: 'sessions:changed',
   automationsList: 'automations:list',
   automationsSave: 'automations:save',
+  automationsSaveSession: 'automations:save-session',
   automationsDelete: 'automations:delete',
   automationsRun: 'automations:run',
+  automationsStop: 'automations:stop',
   automationsChanged: 'automations:changed',
   preferencesGet: 'preferences:get',
   preferencesSet: 'preferences:set',
@@ -222,6 +224,8 @@ export interface Preferences {
   theme: ThemeChoice;
   /** The interface language. English only for now. */
   language: 'en';
+  /** Closing the window keeps AutoBrowse in the tray while automations are scheduled. */
+  runInBackground: boolean;
 }
 
 /** A stored secret as the UI sees it: never its value. */
@@ -319,18 +323,66 @@ export type SessionSummaryView = Omit<SessionView, 'steps' | 'plan'> & {
   planSteps?: number;
 };
 
-/** What the user edits: a saved goal, optionally starting from a given page. */
-export interface AutomationInput {
-  name: string;
-  goal: string;
-  startUrl?: string;
-  /** The plan it runs, saved from a run that worked; without one, it runs like a new goal. */
-  plan?: AutomationPlan;
-}
+// ── automations: workflows with a trigger and a chain of blocks ──────────────
 
+/** A plan saved from a run that worked: the steps and the allowed sites. */
 export interface AutomationPlan {
   steps: { instruction: string; expect: string }[];
   domains: string[];
+}
+
+/**
+ * When a workflow runs by itself. Times are local ("08:30"); days use JavaScript numbering
+ * (0 = Sunday) and an empty list means every day.
+ */
+export type Schedule =
+  | { every: 'day'; times: string[]; days: number[] }
+  | { every: 'hours'; interval: number; minute: number }
+  | { every: 'minutes'; interval: number }
+  | { every: 'once'; at: string };
+
+export type Trigger = { kind: 'manual' } | { kind: 'schedule'; schedule: Schedule };
+
+/** One block of a workflow. `{{previous}}` in a goal or message is the previous run's result. */
+export type WorkflowNode =
+  | {
+      id: string;
+      kind: 'run';
+      goal: string;
+      startUrl?: string;
+      /** saved: replay `plan`; plan: plan the goal on each run; direct: no plan. */
+      mode: 'saved' | 'plan' | 'direct';
+      plan?: AutomationPlan;
+      /** What to do when this run does not succeed. */
+      onFailure: 'stop' | 'continue';
+    }
+  | { id: string; kind: 'wait'; minutes: number }
+  | { id: string; kind: 'condition'; check: 'succeeded' | 'failed' | 'contains'; text?: string }
+  | { id: string; kind: 'notify'; message: string };
+
+export type WorkflowNodeKind = WorkflowNode['kind'];
+
+export interface Workflow {
+  trigger: Trigger;
+  nodes: WorkflowNode[];
+}
+
+/** What the user edits. */
+export interface AutomationInput {
+  name: string;
+  workflow: Workflow;
+  /** A scheduled workflow runs by itself only while enabled. */
+  enabled: boolean;
+  /** Run once when the app opens if AutoBrowse was closed at the planned time (within 12 h). */
+  catchUp: boolean;
+}
+
+export interface WorkflowRunView {
+  at: string;
+  trigger: 'manual' | 'schedule';
+  status: RunStatus | 'skipped';
+  message: string;
+  sessionIds: string[];
 }
 
 export interface AutomationView extends AutomationInput {
@@ -340,7 +392,15 @@ export interface AutomationView extends AutomationInput {
   /** The session it was saved from. */
   fromSessionId?: string;
   runs: number;
-  lastRun?: { sessionId: string; status: string; at: string };
+  lastRun?: WorkflowRunView;
+  /** Last runs, newest first (at most 20). */
+  history: WorkflowRunView[];
+  /** When the schedule runs it next, if it is enabled. */
+  nextRunAt?: string;
+  /** While it runs: the block (0-based) in progress. Not stored. */
+  runningNode?: number;
+  /** Waiting for another run to end. Not stored. */
+  queued?: boolean;
 }
 
 export interface RunGoalOptions {
@@ -435,19 +495,15 @@ export interface AutoBrowseApi {
   onSessionsChanged(listener: (sessions: SessionSummaryView[]) => void): () => void;
 
   automations(): Promise<AutomationView[]>;
-  /**
-   * Create (no id) or update an automation; `fromSessionId` saves a past run's goal and plan;
-   * `removePlan` drops the saved plan.
-   */
-  saveAutomation(
-    input: Omit<AutomationInput, 'plan'> & {
-      id?: string;
-      fromSessionId?: string;
-      removePlan?: boolean;
-    },
-  ): Promise<AutomationView>;
+  /** Create (no id) or update an automation; rejects with a readable error. */
+  saveAutomation(input: AutomationInput & { id?: string }): Promise<AutomationView>;
+  /** A one-block automation from a past run: its goal, start page and plan. */
+  saveSessionAsAutomation(sessionId: string): Promise<AutomationView>;
   deleteAutomation(id: string): Promise<void>;
+  /** Run it now (queued behind a run in progress). */
   runAutomation(id: string): Promise<void>;
+  /** Stop it if it runs, or take it out of the queue. */
+  stopAutomation(id: string): void;
   onAutomationsChanged(listener: (automations: AutomationView[]) => void): () => void;
 
   runGoal(goal: string, options?: RunGoalOptions): Promise<void>;

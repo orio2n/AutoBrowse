@@ -20,6 +20,10 @@ import {
   type ModelSourceView,
   type Rect,
   type RemoteProviderInput,
+  type Schedule,
+  type Trigger,
+  type Workflow,
+  type WorkflowNode,
   type RunGoalOptions,
   type SnapshotView,
 } from '../shared/ipc';
@@ -29,8 +33,16 @@ import type { DexterService } from './dexter';
 import type { ModelService } from './models';
 import { dataDir } from './paths';
 import type { PreferencesStore } from './preferences';
+import { scheduleProblem } from './schedule';
 import type { SecretVault } from './secrets';
-import { nameFromGoal, type AutomationStore, type SessionStore } from './store';
+import type { WorkflowEngine } from './workflows';
+import {
+  nameFromGoal,
+  nodeId,
+  workflowFromSession,
+  type AutomationStore,
+  type SessionStore,
+} from './store';
 
 const HANDLED_CHANNELS = [
   IPC.navigate,
@@ -59,6 +71,7 @@ const HANDLED_CHANNELS = [
   IPC.sessionsClear,
   IPC.automationsList,
   IPC.automationsSave,
+  IPC.automationsSaveSession,
   IPC.automationsDelete,
   IPC.automationsRun,
   IPC.runGoal,
@@ -78,6 +91,7 @@ const LISTENED_CHANNELS = [
   IPC.stopGoal,
   IPC.pauseGoal,
   IPC.answerAgent,
+  IPC.automationsStop,
 ];
 
 /** How long the target stays highlighted before the action runs, so the user can see it. */
@@ -134,11 +148,13 @@ export interface Services {
   agent: AgentRunner;
   preferences: PreferencesStore;
   secrets: SecretVault;
+  workflows: WorkflowEngine;
 }
 
 /** Wire the UI to the automation browser, the models and the agent. Call once per window. */
 export function registerIpc(ui: WebContents, services: Services): void {
-  const { browser, models, dexter, sessions, automations, agent, preferences, secrets } = services;
+  const { browser, models, dexter, sessions, automations, agent, preferences, secrets, workflows } =
+    services;
   for (const channel of HANDLED_CHANNELS) ipcMain.removeHandler(channel);
   for (const channel of LISTENED_CHANNELS) ipcMain.removeAllListeners(channel);
 
@@ -392,42 +408,41 @@ export function registerIpc(ui: WebContents, services: Services): void {
   ipcMain.handle(IPC.automationsSave, (event, raw: unknown) => {
     if (!fromUi(event) || !raw || typeof raw !== 'object') throw new Error('Refused');
     const input = raw as Record<string, unknown>;
-    const fromSession =
-      typeof input.fromSessionId === 'string' ? sessions.get(input.fromSessionId) : undefined;
-    const goal = readText(input.goal, 4000) ?? fromSession?.goal;
-    if (!goal) throw new Error('An automation needs a goal');
-    const name = readText(input.name, 120) ?? nameFromGoal(goal);
-    const startUrl = readStartUrl(input.startUrl) ?? fromSession?.startUrl;
-    // A run that followed a plan is saved with it, minus the steps the user skipped.
-    const sessionPlan = fromSession?.plan
-      ? {
-          steps: fromSession.plan.steps
-            .filter((step) => step.status !== 'skipped')
-            .map((step) => ({ instruction: step.instruction, expect: step.expect })),
-          domains: fromSession.plan.domains,
-        }
-      : undefined;
+    const workflow = readWorkflow(input.workflow);
+    const firstGoal = workflow.nodes.find((n) => n.kind === 'run');
+    const name =
+      readText(input.name, 120) ??
+      (firstGoal?.kind === 'run' ? nameFromGoal(firstGoal.goal) : 'Automation');
     return automations.save({
       ...(typeof input.id === 'string' ? { id: input.id } : {}),
       name,
-      goal,
-      ...(startUrl ? { startUrl } : {}),
-      ...(fromSession ? { fromSessionId: fromSession.id } : {}),
-      ...(sessionPlan && sessionPlan.steps.length > 0 ? { plan: sessionPlan } : {}),
-      ...(input.removePlan === true ? { removePlan: true } : {}),
+      workflow,
+      enabled: input.enabled !== false,
+      catchUp: input.catchUp !== false,
+    });
+  });
+  ipcMain.handle(IPC.automationsSaveSession, (event, sessionId: unknown) => {
+    const session =
+      fromUi(event) && typeof sessionId === 'string' ? sessions.get(sessionId) : undefined;
+    if (!session) throw new Error('This session no longer exists');
+    return automations.save({
+      name: nameFromGoal(session.goal),
+      workflow: workflowFromSession(session),
+      enabled: true,
+      catchUp: true,
+      fromSessionId: session.id,
     });
   });
   ipcMain.handle(IPC.automationsDelete, (event, id: unknown) => {
-    if (fromUi(event) && typeof id === 'string') automations.delete(id);
+    if (!fromUi(event) || typeof id !== 'string') return;
+    workflows.stop(id);
+    automations.delete(id);
   });
-  ipcMain.handle(IPC.automationsRun, async (event, id: unknown) => {
-    const automation = fromUi(event) && typeof id === 'string' ? automations.get(id) : undefined;
-    if (!automation) return;
-    await agent.run(automation.goal, {
-      automationId: automation.id,
-      ...(automation.startUrl ? { startUrl: automation.startUrl } : {}),
-      ...(automation.plan ? { plan: { goal: automation.goal, ...automation.plan } } : {}),
-    });
+  ipcMain.handle(IPC.automationsRun, (event, id: unknown) => {
+    if (fromUi(event) && typeof id === 'string') workflows.enqueue(id, 'manual');
+  });
+  ipcMain.on(IPC.automationsStop, (event, id: unknown) => {
+    if (fromUi(event) && typeof id === 'string') workflows.stop(id);
   });
   const unsubscribeSessions = sessions.onChange((list) => {
     if (!ui.isDestroyed()) ui.send(IPC.sessionsChanged, list);
@@ -512,4 +527,99 @@ function readPlan(input: unknown, goal: string): Plan {
       ]
     : [];
   return { goal, steps, domains };
+}
+
+/** Check a workflow sent by the UI: a valid trigger, and 1 to 20 well-formed blocks. */
+function readWorkflow(input: unknown): Workflow {
+  if (!input || typeof input !== 'object') throw new Error('Invalid workflow');
+  const value = input as { trigger?: unknown; nodes?: unknown };
+  const trigger = readTrigger(value.trigger);
+  if (!Array.isArray(value.nodes) || value.nodes.length === 0) {
+    throw new Error('Add at least one block');
+  }
+  if (value.nodes.length > 20) throw new Error('20 blocks at most');
+  const nodes = value.nodes.map((raw, i) => readNode(raw, i));
+  if (!nodes.some((n) => n.kind === 'run')) throw new Error('Add at least one "Run a goal" block');
+  return { trigger, nodes };
+}
+
+function readTrigger(input: unknown): Trigger {
+  const value = (input ?? {}) as { kind?: unknown; schedule?: unknown };
+  if (value.kind !== 'schedule') return { kind: 'manual' };
+  const raw = (value.schedule ?? {}) as Record<string, unknown>;
+  const number = (key: string) => Number(raw[key]);
+  let schedule: Schedule;
+  switch (raw.every) {
+    case 'day':
+      schedule = {
+        every: 'day',
+        times: Array.isArray(raw.times)
+          ? [...new Set(raw.times.filter((t): t is string => typeof t === 'string'))].slice(0, 12)
+          : [],
+        days: Array.isArray(raw.days)
+          ? [...new Set(raw.days.map(Number))].filter(
+              (d) => Number.isInteger(d) && d >= 0 && d <= 6,
+            )
+          : [],
+      };
+      break;
+    case 'hours':
+      schedule = { every: 'hours', interval: number('interval'), minute: number('minute') || 0 };
+      break;
+    case 'minutes':
+      schedule = { every: 'minutes', interval: number('interval') };
+      break;
+    case 'once':
+      schedule = { every: 'once', at: typeof raw.at === 'string' ? raw.at : '' };
+      break;
+    default:
+      throw new Error('Choose when it runs');
+  }
+  const problem = scheduleProblem(schedule);
+  if (problem) throw new Error(problem);
+  return { kind: 'schedule', schedule };
+}
+
+function readNode(input: unknown, index: number): WorkflowNode {
+  const raw = (input ?? {}) as Record<string, unknown>;
+  const id = typeof raw.id === 'string' && /^[\w-]{1,40}$/.test(raw.id) ? raw.id : nodeId();
+  const where = `Block ${index + 1}`;
+  switch (raw.kind) {
+    case 'run': {
+      const goal = readText(raw.goal, 4000);
+      if (!goal) throw new Error(`${where}: type the goal to run`);
+      const startUrl = readStartUrl(raw.startUrl);
+      const mode = raw.mode === 'saved' || raw.mode === 'plan' ? raw.mode : 'direct';
+      const plan =
+        mode === 'saved' && raw.plan !== undefined ? readPlan(raw.plan, goal) : undefined;
+      return {
+        id,
+        kind: 'run',
+        goal,
+        ...(startUrl ? { startUrl } : {}),
+        mode: mode === 'saved' && !plan ? 'plan' : mode,
+        ...(plan ? { plan: { steps: plan.steps, domains: plan.domains } } : {}),
+        onFailure: raw.onFailure === 'continue' ? 'continue' : 'stop',
+      };
+    }
+    case 'wait': {
+      const minutes = Math.round(Number(raw.minutes));
+      if (!(minutes >= 1 && minutes <= 1440)) throw new Error(`${where}: wait 1 to 1440 minutes`);
+      return { id, kind: 'wait', minutes };
+    }
+    case 'condition': {
+      const check = raw.check === 'failed' || raw.check === 'contains' ? raw.check : 'succeeded';
+      const text = typeof raw.text === 'string' ? raw.text.trim().slice(0, 200) : '';
+      if (check === 'contains' && !text) throw new Error(`${where}: type the text to look for`);
+      return { id, kind: 'condition', check, ...(check === 'contains' ? { text } : {}) };
+    }
+    case 'notify':
+      return {
+        id,
+        kind: 'notify',
+        message: typeof raw.message === 'string' ? raw.message.slice(0, 500) : '',
+      };
+    default:
+      throw new Error(`${where}: unknown kind of block`);
+  }
 }

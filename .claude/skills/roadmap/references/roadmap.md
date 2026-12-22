@@ -16,7 +16,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 | M1 | First agent loop | One instruction, and the agent acts in the embedded browser until done | 🟡 |
 | M2 | Step-by-step plans | Goal → editable plan → executed and verified step by step | 🟡 |
 | M3 | Local models and marketplace | One-click model download and a built-in runtime, no terminal | 🟡 |
-| M4 | Recipes | Save, replay without the model, self-heal, schedule | ⬜ |
+| M4 | Recipes | Save, replay without the model, self-heal, schedule | 🟡 |
 | M5 | Trust and reach | Secrets vault, hardened safety, external Chrome, CLI and MCP | ⬜ |
 | M6 | v1.0 release | Signed installers, auto-update, docs, translatable UI | ⬜ |
 
@@ -105,21 +105,21 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 ---
 
-## M4 — Recipes ⬜
+## M4 — Recipes 🟡
 
 **Goal:** an automation that worked once keeps working, cheaply.
 
 - [ ] Recipe format v1 in YAML (draft in `architecture.md`): goal, inputs, steps, action cache, allowed domains, schedule (ADR-006)
-- [ ] Save a successful run as a recipe; import and export `.autobrowse.yaml` files. 🟡 The Automations section saves a goal (from a session or written by hand) with an optional start page, and runs, edits, renames and deletes it; runs still go through the model, and YAML import and export are still to do
+- [ ] Save a successful run as a recipe; import and export `.autobrowse.yaml` files. 🟡 Automations are workflows (ADR-013): a trigger and a chain of blocks (run a goal, wait, condition, notify) built in a visual editor; a run saved from Sessions keeps its plan and replays it; runs still go through the model, and YAML import and export are still to do
 - [ ] Deterministic replay: cached actions (role and accessible name, then text, then CSS fallback) replayed with no model call
 - [ ] Self-healing: on a cache miss, fall back to the model for that step only, show the change, update the cache after user approval
 - [ ] Parameters: run a recipe with different inputs, including one run per row of a CSV file
-- [ ] Scheduler: cron-like schedules while the app runs in the tray, a missed-run policy, desktop notifications
+- [x] Scheduler: cron-like schedules while the app runs in the tray, a missed-run policy, desktop notifications (2026-12-22, ADR-013: every day at chosen times and weekdays, every N hours or minutes, once; catch-up of a missed run within 12 hours when allowed; tray icon with pause; notifications when a scheduled run ends or waits for an OK)
 - [ ] Outputs: extracted data to CSV or JSON files, downloads to a chosen folder
 
 **Done when:** replaying a recipe on an unchanged fixture makes 0 model calls and succeeds every time; on a modified fixture it heals the broken step and asks for approval; a scheduled recipe runs unattended up to its first confirmation gate.
 
-**Safety baseline:** scheduled runs never auto-approve a gate: they pause and notify. An imported recipe shows its domains and gates before its first run.
+**Safety baseline:** scheduled runs never auto-approve a gate: they pause and notify. An imported recipe shows its domains and gates before its first run. ✅ for scheduled runs (2026-12-22): a gate waits in the agent panel and a notification asks for the user's OK.
 
 ---
 
@@ -176,3 +176,4 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - 2026-12-22: the maintainer hit an Instagram cookie prompt the agent did not refuse (the dialog sat after 100 language options, past the snapshot limit). Automatic cookie refusal from M2's safety baseline landed early, with modal-first snapshots, collapsed option lists, a consent gate and two L4 bench tasks.
 - 2026-12-22: the maintainer asked for no menu bar, a GPU/CPU choice, no model loading at start-up, any OpenAI-compatible server or cloud provider, a Serve button in the Hugging Face search, a Settings section (theme, language, version) and the secrets vault. The vault moves up from M5 (ADR-012); cloud providers land as an explicit opt-in (ADR-003 update).
 - 2026-12-22: "continue the features": M1's last items (visible-area snapshots, 15 L1/L2 tasks with repeated runs) and the core of M2 (planner, plan editor, step executor with checks, run controls, domain allowlist) landed.
+- 2026-12-22: the maintainer asked for automations programmed from the app like Zapier, with schedules (every day, chosen times) and runs inside: workflows (ADR-013) and M4's scheduler landed early.

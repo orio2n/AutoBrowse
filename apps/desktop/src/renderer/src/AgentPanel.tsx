@@ -657,13 +657,7 @@ function EntryView({ entry, onOpenAutomations }: { entry: Entry; onOpenAutomatio
                   type="button"
                   className="small save-automation"
                   onClick={() =>
-                    void api
-                      .saveAutomation({
-                        name: '',
-                        goal: entry.goal!,
-                        fromSessionId: entry.sessionId!,
-                      })
-                      .then((a) => setSaved(a.name))
+                    void api.saveSessionAsAutomation(entry.sessionId!).then((a) => setSaved(a.name))
                   }
                 >
                   Save as automation

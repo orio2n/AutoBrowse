@@ -6,6 +6,7 @@ import {
   type AgentEvent,
   type Plan,
   type PlanEvent,
+  type RunStatus,
   type StepDecision,
 } from '@autobrowse/agent';
 import { normalizeUrl } from '@autobrowse/browser';
@@ -16,7 +17,14 @@ import type { AutomationBrowser } from './automation-browser';
 import type { DexterService } from './dexter';
 import type { ModelService } from './models';
 import type { SecretVault } from './secrets';
-import type { AutomationStore, SessionStore } from './store';
+import type { SessionStore } from './store';
+
+/** How a run ended, for workflows. */
+export interface RunOutcome {
+  status: RunStatus;
+  message: string;
+  sessionId?: string;
+}
 
 type RequestInput =
   | Omit<Extract<AgentRequest, { kind: 'confirm' }>, 'id'>
@@ -46,7 +54,6 @@ export class AgentRunner {
     private readonly models: ModelService,
     private readonly dexter: DexterService,
     private readonly sessions: SessionStore,
-    private readonly automations: AutomationStore,
     private readonly secrets: SecretVault,
     private readonly send: (event: AgentEventView) => void,
   ) {}
@@ -63,7 +70,8 @@ export class AgentRunner {
     return plan;
   }
 
-  async run(typedGoal: string, options: RunGoalOptions = {}): Promise<void> {
+  /** Run a goal, or its plan, to the end; resolves with how it ended and its session. */
+  async run(typedGoal: string, options: RunGoalOptions = {}): Promise<RunOutcome> {
     if (this.controller || this.starting) {
       throw new Error('A goal is already running. Stop it first.');
     }
@@ -71,14 +79,9 @@ export class AgentRunner {
     try {
       provider = await this.readyProvider();
     } catch (error) {
-      this.send({
-        type: 'finished',
-        status: 'error',
-        message: errorMessage(error),
-        steps: 0,
-        tokens: 0,
-      });
-      return;
+      const message = errorMessage(error);
+      this.send({ type: 'finished', status: 'error', message, steps: 0, tokens: 0 });
+      return { status: 'error', message };
     }
 
     const controller = new AbortController();
@@ -136,15 +139,17 @@ export class AgentRunner {
               ...(endUrl ? { endUrl } : {}),
             });
           });
-        if (options.automationId) {
-          this.automations.recordRun(options.automationId, {
-            sessionId: session.id,
-            status: event.status,
-          });
-        }
       }
     };
+    let outcome: RunOutcome = {
+      status: 'error',
+      message: 'The run ended without a result',
+      sessionId: session.id,
+    };
     const relay = (event: AgentEvent | PlanEvent) => {
+      if (event.type === 'finished') {
+        outcome = { status: event.status, message: event.message, sessionId: session.id };
+      }
       record(event);
       this.send(event);
     };
@@ -181,7 +186,7 @@ export class AgentRunner {
             steps: 0,
             tokens: 0,
           });
-          return;
+          return outcome;
         }
       }
       if (plan) {
@@ -207,6 +212,7 @@ export class AgentRunner {
       this.setPaused(false);
       this.closeAll();
     }
+    return outcome;
   }
 
   /** Hold the run before its next action, or let it go on. */

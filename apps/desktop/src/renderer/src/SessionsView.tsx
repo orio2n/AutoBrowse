@@ -180,9 +180,7 @@ export function SessionsView({
                 className="secondary"
                 disabled={selected.status === 'running'}
                 onClick={() =>
-                  void api
-                    .saveAutomation({ name: '', goal: selected.goal, fromSessionId: selected.id })
-                    .then((a) => setSaved(a.name))
+                  void api.saveSessionAsAutomation(selected.id).then((a) => setSaved(a.name))
                 }
               >
                 Save as automation

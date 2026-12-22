@@ -64,8 +64,10 @@ const api: AutoBrowseApi = {
 
   automations: () => ipcRenderer.invoke(IPC.automationsList),
   saveAutomation: (input) => ipcRenderer.invoke(IPC.automationsSave, input),
+  saveSessionAsAutomation: (sessionId) => ipcRenderer.invoke(IPC.automationsSaveSession, sessionId),
   deleteAutomation: (id) => ipcRenderer.invoke(IPC.automationsDelete, id),
   runAutomation: (id) => ipcRenderer.invoke(IPC.automationsRun, id),
+  stopAutomation: (id) => ipcRenderer.send(IPC.automationsStop, id),
   onAutomationsChanged: (listener) => subscribe<AutomationView[]>(IPC.automationsChanged, listener),
 
   runGoal: (goal, options) => ipcRenderer.invoke(IPC.runGoal, goal, options),

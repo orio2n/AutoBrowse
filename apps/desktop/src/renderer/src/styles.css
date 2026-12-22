@@ -1421,3 +1421,284 @@ code {
   padding-left: 20px;
   font-size: 13px;
 }
+
+input[type='checkbox'],
+input[type='radio'] {
+  width: auto;
+}
+
+/* ── automations: cards and the workflow builder ────────── */
+.automation.running {
+  border-color: var(--accent);
+}
+
+.trigger-line {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.chain {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0 0 0 10px;
+  border-left: 2px solid var(--border);
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chain li {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+.chain li.current {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.last-message {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.last-message.ok {
+  color: var(--ok);
+}
+
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 34px;
+  height: 19px;
+  flex: 0 0 auto;
+}
+
+.switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.switch span {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--border);
+  transition: background 0.15s;
+  cursor: pointer;
+}
+
+.switch span::before {
+  content: '';
+  position: absolute;
+  width: 15px;
+  height: 15px;
+  left: 2px;
+  top: 2px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+
+.switch input:checked + span {
+  background: var(--ok);
+}
+
+.switch input:checked + span::before {
+  transform: translateX(15px);
+}
+
+.switch input:focus-visible + span {
+  outline: 2px solid var(--accent);
+}
+
+.workflow-editor .workflow-name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto 8px;
+}
+
+.flow {
+  max-width: 640px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding-bottom: 40px;
+}
+
+.flow-item {
+  display: flex;
+  flex-direction: column;
+}
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-left: 4px solid var(--border);
+}
+
+.block.trigger {
+  border-left-color: var(--accent);
+}
+
+.block.run {
+  border-left-color: #3b82c4;
+}
+
+.block.wait {
+  border-left-color: #9a7b4f;
+}
+
+.block.condition {
+  border-left-color: #8a5cc2;
+}
+
+.block.notify {
+  border-left-color: var(--ok);
+}
+
+.block-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.block-icon {
+  width: 22px;
+  text-align: center;
+}
+
+.segments,
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.field-row .label {
+  margin: 0 4px 0 0;
+}
+
+.field-row input[type='number'] {
+  width: 74px;
+}
+
+.field-row input[type='time'],
+.field-row input[type='datetime-local'],
+.field-row select {
+  width: auto;
+}
+
+.time-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.time-chip button {
+  background: none;
+  color: var(--muted);
+  padding: 0 4px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.connector {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 44px;
+  justify-content: center;
+}
+
+.connector.last {
+  height: 52px;
+}
+
+.connector-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  border-left: 2px solid var(--border);
+}
+
+.connector.last .connector-line {
+  bottom: 50%;
+}
+
+.connector-add {
+  position: relative;
+  z-index: 1;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--accent);
+  border: 2px solid var(--border);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.connector-add:hover,
+.connector-add[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+
+.block-menu {
+  position: absolute;
+  top: calc(50% + 16px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 300px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 16%);
+  padding: 4px;
+}
+
+.block-menu button {
+  background: none;
+  color: var(--text);
+  text-align: left;
+  padding: 7px 10px;
+}
+
+.block-menu button:hover {
+  background: var(--active-bg);
+}
+
+.flow-tip {
+  text-align: center;
+}
+
+/* Choice buttons sit side by side; only lone small buttons are pushed to the right of a row. */
+button.segment {
+  margin-left: 0;
+}
+
+.workflow-error {
+  max-width: 640px;
+  margin: 0 auto 8px;
+}

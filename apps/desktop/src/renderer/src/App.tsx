@@ -74,6 +74,11 @@ export function App() {
       api.onAgentEvent((event) => {
         if (event.type === 'started') setRunning(true);
         if (event.type === 'finished') setRunning(false);
+        // A run (often a scheduled one) waits for the user: show where to answer.
+        if (event.type === 'request') {
+          setSection('browser');
+          setTab('agent');
+        }
       }),
     [],
   );

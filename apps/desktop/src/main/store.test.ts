@@ -1,7 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { Workflow } from '../shared/ipc';
 import { AutomationStore, nameFromGoal, SessionStore } from './store';
 
 let dir = '';
@@ -51,42 +52,95 @@ describe('SessionStore', () => {
 });
 
 describe('AutomationStore', () => {
-  it('creates, renames, records runs and deletes automations', () => {
+  const workflow = (goal: string): Workflow => ({
+    trigger: { kind: 'schedule', schedule: { every: 'day', times: ['08:30'], days: [] } },
+    nodes: [{ id: 'a', kind: 'run', goal, mode: 'direct', onFailure: 'stop' }],
+  });
+
+  it('creates, edits, records runs and deletes automations', () => {
     const file = join(fresh(), 'automations.json');
     const store = new AutomationStore(file);
     const created = store.save({
       name: 'Lyon',
-      goal: 'Population of Lyon?',
-      startUrl: 'https://fr.wikipedia.org/',
+      workflow: workflow('Population of Lyon?'),
+      enabled: true,
+      catchUp: true,
     });
-    expect(created).toMatchObject({ name: 'Lyon', runs: 0, startUrl: 'https://fr.wikipedia.org/' });
+    expect(created).toMatchObject({ name: 'Lyon', runs: 0, history: [] });
 
-    store.save({ id: created.id, name: 'Lyon population', goal: 'Population of Lyon?' });
-    store.recordRun(created.id, { sessionId: 's1', status: 'done' });
+    store.setNextRun(created.id, new Date(2026, 11, 23, 8, 30));
+    store.save({
+      id: created.id,
+      name: 'Lyon population',
+      workflow: workflow('Population of Lyon?'),
+      enabled: false,
+      catchUp: false,
+    });
+    const run = {
+      at: '2026-12-22T08:30:00.000Z',
+      trigger: 'schedule' as const,
+      status: 'done' as const,
+      message: '518 921',
+      sessionIds: ['s1'],
+    };
+    store.recordRun(created.id, run);
     const reloaded = new AutomationStore(file).get(created.id);
     expect(reloaded).toMatchObject({
       name: 'Lyon population',
+      enabled: false,
       runs: 1,
-      lastRun: { sessionId: 's1', status: 'done' },
+      lastRun: run,
     });
-    expect(reloaded?.startUrl).toBeUndefined();
+    expect(reloaded?.history).toEqual([run]);
+    // Editing clears the planned run: the scheduler plans it again.
+    expect(reloaded?.nextRunAt).toBeUndefined();
 
     store.delete(created.id);
     expect(new AutomationStore(file).list()).toEqual([]);
   });
 
-  it('keeps a saved plan through edits until asked to forget it', () => {
+  it('turns an automation saved before workflows into a one-block workflow', () => {
+    const file = join(fresh(), 'automations.json');
+    writeFileSync(
+      file,
+      JSON.stringify([
+        {
+          id: 'old',
+          name: 'Shop',
+          goal: 'Open the shop',
+          startUrl: 'https://shop.test/',
+          plan: { steps: [{ instruction: 'Open the shop', expect: '' }], domains: ['shop.test'] },
+          createdAt: 'x',
+          updatedAt: 'x',
+          runs: 2,
+          lastRun: { sessionId: 's9', status: 'done', at: '2026-12-01T10:00:00.000Z' },
+        },
+      ]),
+    );
+    const migrated = new AutomationStore(file).get('old')!;
+    expect(migrated.workflow.trigger).toEqual({ kind: 'manual' });
+    expect(migrated.workflow.nodes[0]).toMatchObject({
+      kind: 'run',
+      goal: 'Open the shop',
+      startUrl: 'https://shop.test/',
+      mode: 'saved',
+      plan: { domains: ['shop.test'] },
+    });
+    expect(migrated).toMatchObject({ enabled: true, runs: 2, lastRun: { sessionIds: ['s9'] } });
+  });
+
+  it('keeps runtime state out of the file', () => {
     const file = join(fresh(), 'automations.json');
     const store = new AutomationStore(file);
-    const plan = {
-      steps: [{ instruction: 'Open the shop', expect: 'The home page is shown' }],
-      domains: ['shop.test'],
-    };
-    const created = store.save({ name: 'Shop', goal: 'Open the shop', plan });
-    store.save({ id: created.id, name: 'Shop 2', goal: 'Open the shop' });
-    expect(new AutomationStore(file).get(created.id)?.plan).toEqual(plan);
-    store.save({ id: created.id, name: 'Shop 2', goal: 'Open the shop', removePlan: true });
-    expect(new AutomationStore(file).get(created.id)?.plan).toBeUndefined();
+    const created = store.save({
+      name: 'A',
+      workflow: workflow('x'),
+      enabled: true,
+      catchUp: true,
+    });
+    store.setRuntime(created.id, { runningNode: 0 });
+    expect(store.get(created.id)?.runningNode).toBe(0);
+    expect(readFileSync(file, 'utf-8')).not.toContain('runningNode');
   });
 
   it('names an automation after the first words of its goal', () => {

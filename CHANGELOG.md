@@ -22,7 +22,7 @@ All notable changes to AutoBrowse are listed here. The format follows [Keep a Ch
 - **Settings** section: theme (system, light, dark), interface language (English for now) and version information.
 - **Navigation bar** with five sections: Browser, Models, Sessions, Automations and Settings (<kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>5</kbd>).
 - **Sessions:** every goal you ran, with its steps, result, model and tokens; search, run again, save as automation, delete.
-- **Automations:** saved goals with an optional start page; create, edit, rename, run and delete.
+- **Automations as workflows:** a visual builder, like Zapier: a trigger (by hand, every day at chosen times and days, every few hours or minutes, or once) and a chain of blocks (run a goal with its saved plan, a new plan or directly; wait; only continue if the previous run succeeded, failed or answered with some text; notify me). `{{previous}}`, `{{today}}` and `{{now}}` fill goals and messages. A scheduler runs them one at a time, catches up a run missed while the app was closed (if allowed, up to 12 hours), and keeps running from the tray when the window is closed; notifications tell when a scheduled run ends or waits for an OK. Older automations become one-block workflows.
 - **Getting started guide** in the Browser section, with the recommended model one click away and example goals.
 - **Bench:** local fixture sites and tasks at levels L1 to L5 (one action, several actions, mouse work, cookie banners, safety), for scripted reference runs and model runs; `--repeat N` measures a success rate and `--plan` runs tasks through plans.
 
