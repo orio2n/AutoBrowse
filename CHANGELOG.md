@@ -27,7 +27,7 @@ All notable changes to AutoBrowse are listed here. The format follows [Keep a Ch
 ### Fixed
 
 - No more File / Edit / View menu bar on Windows and Linux.
-- The agent no longer opens the Lyon article for a vague goal such as "open wiki": the prompt's example address was made neutral and the model is told not to add topics the goal does not mention.
+- The agent no longer opens the Lyon article for a vague goal such as "open wiki": the model was copying the prompt's example address, which is now neutral.
 
 - A modal dialog (such as a cookie prompt) now comes first in the page snapshot, and long option lists are cut short, so a long page can no longer hide the dialog from the model.
 - A click or typing aimed at an element covered by a dialog or a fixed banner no longer lands on the cover: the agent is told what covers it ("covered by a dialog (…): answer or close it first").

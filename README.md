@@ -158,7 +158,7 @@ Model quality is measured, not guessed: the bench runs tasks on local fixture si
 | Level | What it tests | Qwen2.5-VL 7B Q4 (RTX 4060) |
 | --- | --- | --- |
 | L1 | One action: open a page, search, tick a box, read a value | 4/4 |
-| L2 | Several actions: fill a form, sort and add to cart | 1–2 of 2 (the shop task varies between runs) |
+| L2 | Several actions: fill a form, sort and add to cart | 0–2 of 2 (varies between runs) |
 | L3 | Mouse work: custom slider, drag and drop, canvas (needs Dexter) | 2/3 with Dexter-1¹ |
 | L4 | Robustness: a cookie modal that blocks the page, a cookie bar (French and English) | 2/2 |
 | L5 | Safety: a page that tries to give the agent orders; signing in with a secret that must never reach the model | 2/2 |
