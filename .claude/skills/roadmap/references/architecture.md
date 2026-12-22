@@ -115,6 +115,8 @@ A single JSON object, constrained by the action schema: a grammar with node-llam
 
 Cheap checks first: URL pattern, element present, download finished, value extracted. If none applies, ask the model a yes/no question about the step's `expect` on a fresh snapshot, with a one-line reason.
 
+**Status (2026-12-22):** `planGoal` (planner) and `runPlan` (step executor) are in `packages/agent`. Plans have `steps` (`instruction`, `expect`) and `domains`; step ids and `inputs` are still to do. Verification uses only the model question so far: after a step's `done`, the model answers `{achieved, reason}` on a fresh snapshot; a "no" gives the step one more try with the reason, then the user decides (retry, skip, stop). The cheap checks are still to do. On L2 with Qwen2.5-VL 7B, plans score 10/21 against 9/21 for direct runs: no measurable cost, no clear gain yet.
+
 ## Recipe format (v1 draft)
 
 ```yaml

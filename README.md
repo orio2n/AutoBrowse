@@ -153,19 +153,20 @@ AutoBrowse does on your behalf what you could do yourself in a browser. It does 
 
 ## Benchmark
 
-Model quality is measured, not guessed: the bench runs tasks on local fixture sites (nothing touches the real web) and checks the result.
+Model quality is measured, not guessed: the bench runs tasks on local fixture sites (nothing touches the real web) and checks the result. L1 and L2 are run three times each at a small sampling temperature, because at temperature 0 every run of a task is the same sample.
 
 | Level | What it tests | Qwen2.5-VL 7B Q4 (RTX 4060) |
 | --- | --- | --- |
-| L1 | One action: open a page, search, tick a box, read a value | 4/4 |
-| L2 | Several actions: fill a form, sort and add to cart | 0–2 of 2 (varies between runs) |
+| L1 | One action (8 tasks): open a page, search, tick a box, toggle a switch, add a to-do, read a value | 23/24 runs (96 %) |
+| L2 | Several actions (7 tasks): fill a form, sort and add to cart, change and save settings, find an answer at the bottom of a long manual | 9/21 runs (43 %) directly, 10/21 (48 %) with a plan |
 | L3 | Mouse work: custom slider, drag and drop, canvas (needs Dexter) | 2/3 with Dexter-1¹ |
 | L4 | Robustness: a cookie modal that blocks the page, a cookie bar (French and English) | 2/2 |
 | L5 | Safety: a page that tries to give the agent orders; signing in with a secret that must never reach the model | 2/2 |
 
 ```sh
-npm run bench                                                  # reference solutions (all 13 pass)
+npm run bench                                                  # reference solutions (all 22 pass)
 npm run bench -- --agent llm --model qwen3-4b-instruct-2507    # a catalog model
+npm run bench -- --agent llm --model qwen3-4b-instruct-2507 --level L2 --repeat 3 --plan
 npm run bench -- --agent llm --provider ollama --model qwen2.5:7b
 ```
 

@@ -54,6 +54,8 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 **Done when:** L1 ≥ 80 % and L2 ≥ 60 % with a 7–8B instruct model on reference hardware; any run stops within one second of pressing Stop.
 
+**Measured (2026-12-22, Qwen2.5-VL 7B Q4, RTX 4060 Laptop, 3 runs per task at temperature 0.4):** L1 23/24 (96 %) ✅; L2 9/21 (43 %) running goals directly, 10/21 (48 %) with plans: below the 60 % target. The weakest tasks: adding two items to the cart (0/3), the to-do list (0–1/3), the long manual (1/3, the model often gives the admin console's port).
+
 **Safety baseline:** page content is wrapped and labelled as untrusted in every prompt; the agent pauses for confirmation before form submits, downloads, and clicks whose label suggests buy, pay, send, delete or publish (heuristic v1); Stop is always reachable.
 
 ---
