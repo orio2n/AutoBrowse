@@ -1,6 +1,6 @@
 import { COOKIES_REFUSED_SCRIPT, REFUSE_COOKIES_SCRIPT, type CookieRefusal } from './consent';
 import { KEY_DEFINITIONS, type KeyName } from './keys';
-import { buildSnapshot, type AXNode, type BuildSnapshotOptions } from './snapshot';
+import { buildSnapshot, type AXNode, type BuildSnapshotOptions, type PageLayout } from './snapshot';
 import type {
   BrowserDriver,
   CdpTransport,
@@ -200,7 +200,12 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
   async snapshot(): Promise<PageSnapshot> {
     await this.init();
     const { nodes } = await this.cdp.send<{ nodes: AXNode[] }>('Accessibility.getFullAXTree');
-    const built = buildSnapshot(nodes, this.options.snapshot);
+    let built = buildSnapshot(nodes, this.options.snapshot);
+    // Too long for one snapshot: keep what is on screen rather than the top of the page.
+    if (built.omittedLines > 0) {
+      const layout = await this.pageLayout().catch(() => undefined);
+      if (layout) built = buildSnapshot(nodes, { ...this.options.snapshot, layout });
+    }
     this.elements = built.elements;
     const { url, title } = await this.evaluate<{ url: string; title: string }>(
       '({ url: location.href, title: document.title })',
@@ -460,6 +465,29 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
   }
 
   // ── internals ────────────────────────────────────────────────────────────
+
+  /** Where every laid-out node of the main document is, and which part of it is on screen. */
+  private async pageLayout(): Promise<PageLayout | undefined> {
+    const { documents } = await this.cdp.send<{
+      documents: {
+        nodes: { backendNodeId?: number[] };
+        layout: { nodeIndex: number[]; bounds: number[][] };
+      }[];
+    }>('DOMSnapshot.captureSnapshot', { computedStyles: [] });
+    const main = documents[0];
+    if (!main) return undefined;
+    const ids = main.nodes.backendNodeId ?? [];
+    const boxes = new Map<number, { top: number; bottom: number }>();
+    main.layout.nodeIndex.forEach((nodeIndex, i) => {
+      const id = ids[nodeIndex];
+      const bounds = main.layout.bounds[i];
+      if (id !== undefined && bounds && bounds.length >= 4) {
+        boxes.set(id, { top: bounds[1]!, bottom: bounds[1]! + bounds[3]! });
+      }
+    });
+    const view = await this.evaluate<{ y: number; h: number }>('({ y: scrollY, h: innerHeight })');
+    return { boxes, viewportTop: view.y, viewportBottom: view.y + view.h };
+  }
 
   private async refuseCookiesOnce(): Promise<{
     refusal: CookieRefusal;

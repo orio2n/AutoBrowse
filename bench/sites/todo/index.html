@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>To-do · Bench Tasks</title></head>
+<body>
+  <h1>My to-do list</h1>
+  <form id="new">
+    <label>New task <input id="text" autocomplete="off"></label>
+    <button type="submit">Add</button>
+  </form>
+  <ul id="list" aria-label="Tasks"></ul>
+  <p id="status" role="status"></p>
+  <script>
+    // The list lives in localStorage under "todos", where the bench checks read it.
+    const DEFAULTS = [
+      { text: 'Water the plants', done: false },
+      { text: 'Call the bank', done: false },
+      { text: 'Book the dentist', done: false },
+    ];
+    const read = () => JSON.parse(localStorage.getItem('todos') || JSON.stringify(DEFAULTS));
+    const write = (todos) => localStorage.setItem('todos', JSON.stringify(todos));
+    const status = (text) => { document.getElementById('status').textContent = text; };
+    function render() {
+      const list = document.getElementById('list');
+      list.innerHTML = '';
+      read().forEach((todo, i) => {
+        const li = document.createElement('li');
+        li.innerHTML = '<label><input type="checkbox"> <span></span></label> <button type="button">Delete</button>';
+        li.querySelector('span').textContent = todo.text;
+        const box = li.querySelector('input');
+        box.checked = todo.done;
+        box.addEventListener('change', () => {
+          const todos = read();
+          todos[i].done = box.checked;
+          write(todos);
+          status(todo.text + (box.checked ? ' is done' : ' is not done'));
+        });
+        const remove = li.querySelector('button');
+        remove.setAttribute('aria-label', 'Delete ' + todo.text);
+        remove.addEventListener('click', () => {
+          write(read().filter((_, j) => j !== i));
+          status(todo.text + ' was deleted');
+          render();
+        });
+        list.appendChild(li);
+      });
+    }
+    document.getElementById('new').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const input = document.getElementById('text');
+      const text = input.value.trim();
+      if (!text) return;
+      write([...read(), { text, done: false }]);
+      input.value = '';
+      status(text + ' was added');
+      render();
+    });
+    render();
+  </script>
+</body>
+</html>

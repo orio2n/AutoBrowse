@@ -181,4 +181,27 @@ describe('canvas', () => {
     expect(text).toContain('[12] option "Language 25" (selected)');
     expect(text).toContain("… 19 more options (select takes any option's name)");
   });
+
+  it('keeps what is on screen when a long page does not fit', () => {
+    // 60 paragraphs of 100 px each; the screen shows paragraphs 40 to 47.
+    const paragraphs = Array.from({ length: 60 }, (_, i) =>
+      node('paragraph', '', [node('StaticText', `Paragraph ${i + 1} ${'words '.repeat(12)}`)]),
+    );
+    const nodes = tree(...paragraphs);
+    const boxes = new Map<number, { top: number; bottom: number }>();
+    paragraphs.forEach((p, i) =>
+      boxes.set(p[0]!.backendDOMNodeId!, { top: i * 100, bottom: i * 100 + 90 }),
+    );
+
+    const text = buildSnapshot(nodes, {
+      maxChars: 1500,
+      layout: { boxes, viewportTop: 3950, viewportBottom: 4750 },
+    }).text;
+
+    expect(text).toContain('Paragraph 41 ');
+    expect(text).toContain('Paragraph 48 ');
+    expect(text).not.toContain('Paragraph 1 ');
+    expect(text).toMatch(/^… \d+ lines above the visible part of the page/);
+    expect(text).toMatch(/… \d+ more lines below the visible part of the page \(scroll down/);
+  });
 });

@@ -111,6 +111,25 @@ export interface BuildSnapshotOptions {
   maxChars?: number;
   /** Longest name or text kept per line. */
   maxNameLength?: number;
+  /**
+   * Where nodes are on the page, by backend DOM node id, and which part is on screen (document
+   * coordinates, CSS pixels). With it, a page too long for `maxChars` keeps what is on screen and
+   * leaves out lines above and below it, instead of always keeping the top of the page.
+   */
+  layout?: PageLayout;
+}
+
+export interface PageLayout {
+  boxes: Map<number, { top: number; bottom: number }>;
+  viewportTop: number;
+  viewportBottom: number;
+}
+
+type Region = 'above' | 'visible' | 'below';
+
+interface Line {
+  text: string;
+  region: Region;
 }
 
 export interface BuiltSnapshot {
@@ -169,20 +188,35 @@ export function buildSnapshot(nodes: AXNode[], options: BuildSnapshotOptions = {
   const byId = new Map(nodes.map((n) => [n.nodeId, n]));
   const root = nodes.find((n) => !n.parentId) ?? nodes[0];
 
-  const lines: string[] = [];
+  const collected: Line[] = [];
   const elements = new Map<number, SnapshotElement>();
   let nextRef = 1;
   let chars = 0;
-  let omittedLines = 0;
+  // Beyond this, lines are only counted: no screen could need them.
+  const collectLimit = maxChars * 8;
+  let uncollected = 0;
   let lastText = '';
+  const layout = options.layout;
+  // The region of the node being visited; modal dialogs count as on screen.
+  let region: Region = 'visible';
+  let pinned = false;
+
+  const regionOf = (node: AXNode): Region | undefined => {
+    if (!layout || node.backendDOMNodeId === undefined) return undefined;
+    const box = layout.boxes.get(node.backendDOMNodeId);
+    if (!box || box.bottom <= box.top) return undefined;
+    if (box.bottom < layout.viewportTop) return 'above';
+    if (box.top > layout.viewportBottom) return 'below';
+    return 'visible';
+  };
 
   const emit = (depth: number, line: string): void => {
     const full = `${'  '.repeat(depth)}${line}`;
-    if (chars + full.length + 1 > maxChars) {
-      omittedLines += 1;
+    if (chars > collectLimit) {
+      uncollected += 1;
       return;
     }
-    lines.push(full);
+    collected.push({ text: full, region: pinned ? 'visible' : region });
     chars += full.length + 1;
   };
 
@@ -191,8 +225,16 @@ export function buildSnapshot(nodes: AXNode[], options: BuildSnapshotOptions = {
   // Modal dialogs are shown first, then skipped where they sit in the tree.
   const skip = new Set<string>();
 
+  // Track where each node is, for the lines it emits; children inherit their parent's region.
   const visit = (node: AXNode | undefined, depth: number, suppressText: boolean): void => {
     if (!node || skip.has(node.nodeId)) return;
+    const outer = region;
+    region = regionOf(node) ?? region;
+    visitNode(node, depth, suppressText);
+    region = outer;
+  };
+
+  const visitNode = (node: AXNode, depth: number, suppressText: boolean): void => {
     const children = (node.childIds ?? []).map((id) => byId.get(id));
     const role = stringValue(node.role);
 
@@ -300,6 +342,7 @@ export function buildSnapshot(nodes: AXNode[], options: BuildSnapshotOptions = {
         (modal === true || modal === 'true')
       );
     });
+    pinned = true;
     for (const modal of modals) {
       const name = stringValue(modal.name);
       emit(0, `${stringValue(modal.role)}${name ? ` ${quote(name, maxName)}` : ''} (modal)`);
@@ -309,14 +352,74 @@ export function buildSnapshot(nodes: AXNode[], options: BuildSnapshotOptions = {
     if (modals.length > 0) {
       emit(0, 'Behind the dialog (usable once the dialog is closed):');
     }
+    pinned = false;
     // The root web area's name is the page title, shown separately by the driver.
     for (const id of root.childIds ?? []) visit(byId.get(id), 0, false);
   }
 
-  if (omittedLines > 0) {
-    lines.push(`… ${omittedLines} more lines not shown. Scroll or narrow the task to see them.`);
-  }
-
+  const { lines, omittedLines } = fitLines(collected, maxChars, uncollected, Boolean(layout));
   const text = lines.join('\n');
   return { text, elements, tokens: estimateTokens(text), omittedLines };
+}
+
+/**
+ * Keep the lines that fit in `maxChars`. Without a layout, the top of the page wins. With one,
+ * what is on screen wins, then the lines just below it, then the lines just above it; each run of
+ * left-out lines becomes one line that says where they are.
+ */
+function fitLines(
+  all: Line[],
+  maxChars: number,
+  uncollected: number,
+  hasLayout: boolean,
+): { lines: string[]; omittedLines: number } {
+  const total = all.reduce((sum, line) => sum + line.text.length + 1, 0);
+  if (total <= maxChars && uncollected === 0) {
+    return { lines: all.map((line) => line.text), omittedLines: 0 };
+  }
+
+  const keep = new Array<boolean>(all.length).fill(false);
+  // Room for the lines that say what was left out.
+  let budget = maxChars - Math.min(160, Math.floor(maxChars / 10));
+  const take = (i: number): boolean => {
+    const cost = all[i]!.text.length + 1;
+    if (cost > budget) return false;
+    budget -= cost;
+    keep[i] = true;
+    return true;
+  };
+  if (!hasLayout) {
+    for (let i = 0; i < all.length && take(i); i++);
+  } else {
+    for (let i = 0; i < all.length; i++) if (all[i]!.region === 'visible' && !take(i)) break;
+    for (let i = 0; i < all.length; i++) if (all[i]!.region === 'below' && !take(i)) break;
+    for (let i = all.length - 1; i >= 0; i--) if (all[i]!.region === 'above' && !take(i)) break;
+  }
+
+  const lines: string[] = [];
+  let omittedLines = uncollected;
+  for (let i = 0; i < all.length;) {
+    if (keep[i]) {
+      lines.push(all[i]!.text);
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < all.length && !keep[j]) j++;
+    const count = j - i + (j === all.length ? uncollected : 0);
+    omittedLines += j - i;
+    const where = all[i]!.region;
+    lines.push(
+      !hasLayout || where === 'visible'
+        ? `… ${count} more lines not shown. Scroll or narrow the task to see them.`
+        : where === 'above'
+          ? `… ${count} lines above the visible part of the page (scroll up to see them)`
+          : `… ${count} more lines below the visible part of the page (scroll down to see them)`,
+    );
+    i = j;
+  }
+  if (all.length > 0 && keep[all.length - 1] && uncollected > 0) {
+    lines.push(`… ${uncollected} more lines not shown. Scroll or narrow the task to see them.`);
+  }
+  return { lines, omittedLines };
 }

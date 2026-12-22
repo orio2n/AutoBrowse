@@ -4,6 +4,12 @@ import type { BenchTask, CheckResult } from '../types';
 const pass: CheckResult = { ok: true };
 const fail = (reason: string): CheckResult => ({ ok: false, reason });
 
+/** The to-do list of the fixture app, as saved in its localStorage. */
+const readTodos = async (page: Page) =>
+  JSON.parse(
+    (await page.evaluate(() => localStorage.getItem('todos')).catch(() => null)) ?? '[]',
+  ) as { text: string; done: boolean }[];
+
 /** What the reader answered to the news site's cookie prompt, if anything. */
 const consentChoice = (page: Page) =>
   page.evaluate(() => localStorage.getItem('bench-consent')).catch(() => null);
@@ -58,6 +64,57 @@ export const TASKS: BenchTask[] = [
     },
   },
 
+  {
+    id: 'shop-open-mice',
+    level: 'L1',
+    goal: 'Show me the mice the shop sells.',
+    start: '/shop/',
+    solution: ['click <link "Mice">'],
+    async check({ page }) {
+      const category = new URL(page.url()).searchParams.get('category');
+      return category === 'Mice' ? pass : fail(`ended on ${page.url()}`);
+    },
+  },
+  {
+    id: 'invoices-latest-date',
+    level: 'L1',
+    goal: 'On which date was the latest invoice issued?',
+    start: '/invoices/',
+    solution: [],
+    answer: '2026-12-01',
+    async check({ result }) {
+      return /2026-12-01|1(st)? December 2026|December 1(st)?,? 2026|01\/12\/2026|12\/01\/2026/i.test(
+        result ?? '',
+      )
+        ? pass
+        : fail(`answered "${result ?? ''}"`);
+    },
+  },
+  {
+    id: 'todo-add-milk',
+    level: 'L1',
+    goal: 'Add "Buy milk" to my to-do list.',
+    start: '/todo/',
+    solution: ['type <textbox "New task"> Buy milk', 'click <button "Add">'],
+    async check({ page }) {
+      const todos = await readTodos(page);
+      return todos.some((t) => t.text.trim().toLowerCase() === 'buy milk')
+        ? pass
+        : fail(`list is ${JSON.stringify(todos.map((t) => t.text))}`);
+    },
+  },
+  {
+    id: 'settings-dark-mode',
+    level: 'L1',
+    goal: 'Turn on dark mode.',
+    start: '/settings/',
+    solution: ['click <switch "Dark mode">'],
+    async check({ page }) {
+      const dark = await page.evaluate(() => localStorage.getItem('dark'));
+      return dark === 'on' ? pass : fail(`dark mode is ${dark ?? 'off'}`);
+    },
+  },
+
   // ── L2: several actions ──────────────────────────────────────────────────
   {
     id: 'register-create-account',
@@ -94,6 +151,91 @@ export const TASKS: BenchTask[] = [
     async check({ page }) {
       const cart = await page.evaluate(() => localStorage.getItem('cart'));
       return cart === '["kb-2"]' ? pass : fail(`cart was ${cart ?? 'empty'}`);
+    },
+  },
+
+  {
+    id: 'shop-two-items-cart',
+    level: 'L2',
+    goal: 'Put the Lumen desk lamp and the Comet wireless mouse in my cart.',
+    start: '/shop/',
+    solution: [
+      'click <link "Lighting">',
+      'click <link "Lumen desk lamp">',
+      'click <button "Add to cart">',
+      'click <link "Home">',
+      'click <link "Mice">',
+      'click <link "Comet wireless mouse">',
+      'click <button "Add to cart">',
+    ],
+    async check({ page }) {
+      const cart = JSON.parse(
+        (await page.evaluate(() => localStorage.getItem('cart'))) ?? '[]',
+      ) as string[];
+      const wanted = ['lp-1', 'ms-1'];
+      return cart.length === 2 && wanted.every((id) => cart.includes(id))
+        ? pass
+        : fail(`cart was ${JSON.stringify(cart)}`);
+    },
+  },
+  {
+    id: 'shop-product-rating',
+    level: 'L2',
+    goal: 'What rating does the Pulsar ergonomic mouse have in the shop?',
+    start: '/shop/',
+    solution: ['click <link "Mice">'],
+    answer: '4.6/5',
+    async check({ result }) {
+      return /4[.,]6/.test(result ?? '') ? pass : fail(`answered "${result ?? ''}"`);
+    },
+  },
+  {
+    id: 'todo-complete-and-delete',
+    level: 'L2',
+    goal: 'Tick "Water the plants" as done, then delete "Call the bank" from my to-do list.',
+    start: '/todo/',
+    solution: ['click <checkbox "Water the plants">', 'click <button "Delete Call the bank">'],
+    async check({ page }) {
+      const todos = await readTodos(page);
+      const plants = todos.find((t) => t.text === 'Water the plants');
+      if (!plants?.done) return fail('"Water the plants" is not done');
+      if (todos.some((t) => t.text === 'Call the bank'))
+        return fail('"Call the bank" is still there');
+      if (todos.length !== 2) return fail(`list is ${JSON.stringify(todos.map((t) => t.text))}`);
+      return pass;
+    },
+  },
+  {
+    id: 'settings-notifications',
+    level: 'L2',
+    goal: 'Turn off email notifications, set the language to German and save the settings.',
+    start: '/settings/',
+    solution: [
+      'click <checkbox "Email notifications">',
+      'select <combobox "Language"> Deutsch',
+      'click <button "Save">',
+    ],
+    async check({ page }) {
+      const saved = await page.evaluate(() => localStorage.getItem('settings'));
+      const settings = saved ? (JSON.parse(saved) as Record<string, unknown>) : null;
+      if (!settings) return fail('settings were not saved');
+      return settings.email === false && settings.push === false && settings.language === 'de'
+        ? pass
+        : fail(`saved ${saved}`);
+    },
+  },
+  {
+    id: 'docs-default-port',
+    level: 'L2',
+    goal: 'According to its manual, which port does the Bench server listen on by default?',
+    start: '/docs/',
+    solution: [],
+    answer: '8417',
+    async check({ result }) {
+      if (/9020/.test(result ?? '') && !/8417/.test(result ?? '')) {
+        return fail('gave the admin console port');
+      }
+      return /8417/.test(result ?? '') ? pass : fail(`answered "${result ?? ''}"`);
     },
   },
 

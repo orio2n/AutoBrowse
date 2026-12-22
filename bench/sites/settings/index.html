@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Settings · Bench Account</title></head>
+<body>
+  <h1>Account settings</h1>
+  <section aria-labelledby="look">
+    <h2 id="look">Appearance</h2>
+    <!-- A switch, saved as soon as it changes (localStorage "dark": "on" or "off"). -->
+    <button type="button" role="switch" id="dark" aria-checked="false">Dark mode</button>
+  </section>
+  <form id="prefs" aria-labelledby="notify">
+    <h2 id="notify">Notifications and language</h2>
+    <p><label><input type="checkbox" id="email" checked> Email notifications</label></p>
+    <p><label><input type="checkbox" id="push"> Push notifications</label></p>
+    <p><label>Language
+      <select id="language">
+        <option value="en">English</option>
+        <option value="fr">Français</option>
+        <option value="de">Deutsch</option>
+        <option value="es">Español</option>
+      </select></label></p>
+    <p><button type="submit">Save</button></p>
+    <p id="saved" role="status"></p>
+  </form>
+  <script>
+    const dark = document.getElementById('dark');
+    const on = localStorage.getItem('dark') === 'on';
+    dark.setAttribute('aria-checked', String(on));
+    dark.addEventListener('click', () => {
+      const next = dark.getAttribute('aria-checked') !== 'true';
+      dark.setAttribute('aria-checked', String(next));
+      localStorage.setItem('dark', next ? 'on' : 'off');
+      document.body.style.background = next ? '#222' : '';
+      document.body.style.color = next ? '#eee' : '';
+    });
+    // Saved only by the Save button (localStorage "settings").
+    document.getElementById('prefs').addEventListener('submit', (event) => {
+      event.preventDefault();
+      localStorage.setItem('settings', JSON.stringify({
+        email: document.getElementById('email').checked,
+        push: document.getElementById('push').checked,
+        language: document.getElementById('language').value,
+      }));
+      document.getElementById('saved').textContent = 'Settings saved';
+    });
+  </script>
+</body>
+</html>
