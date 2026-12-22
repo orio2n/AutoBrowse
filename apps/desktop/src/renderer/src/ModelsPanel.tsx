@@ -19,6 +19,7 @@ export function ModelsPanel({ state }: { state: ModelsState | null }) {
   return (
     <div className="models">
       <HardwareLine state={state} />
+      <DeviceChoice state={state} />
       {recommended && (
         <>
           <div className="label">Recommended for your PC</div>
@@ -61,6 +62,43 @@ function HardwareLine({ state }: { state: ModelsState }) {
       )}{' '}
       · {formatBytes(hw.ramBytes)} RAM
     </p>
+  );
+}
+
+/** GPU (default) or CPU for built-in models. */
+function DeviceChoice({ state }: { state: ModelsState }) {
+  const hasGpu = Boolean(state.hardware?.gpu);
+  const device = hasGpu ? state.device : 'cpu';
+  return (
+    <div className="device-choice" role="radiogroup" aria-label="Run models on">
+      <span className="label">Run models on</span>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={device === 'gpu'}
+        className={device === 'gpu' ? 'segment selected' : 'segment'}
+        disabled={!hasGpu}
+        title={hasGpu ? 'Fastest: the model runs on your graphics card' : 'No usable GPU found'}
+        onClick={() => void api.setDevice('gpu')}
+      >
+        GPU
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={device === 'cpu'}
+        className={device === 'cpu' ? 'segment selected' : 'segment'}
+        title="Slower, but leaves the graphics card free"
+        onClick={() => void api.setDevice('cpu')}
+      >
+        CPU
+      </button>
+      <span className="hint small">
+        {device === 'gpu'
+          ? 'Default. Layers that do not fit in VRAM run on the CPU.'
+          : 'Slower: expect several seconds per step.'}
+      </span>
+    </div>
   );
 }
 

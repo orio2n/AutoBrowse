@@ -17,6 +17,8 @@ type RequestInput =
  */
 export class AgentRunner {
   private controller: AbortController | null = null;
+  /** A goal is waiting for its model to load. */
+  private starting = false;
   private nextRequestId = 1;
   private pending = new Map<number, (value: boolean | string | null) => void>();
 
@@ -34,13 +36,23 @@ export class AgentRunner {
   }
 
   async run(goal: string, options: RunGoalOptions = {}): Promise<void> {
-    if (this.controller) throw new Error('A goal is already running. Stop it first.');
-    const provider = this.models.currentProvider();
+    if (this.controller || this.starting) {
+      throw new Error('A goal is already running. Stop it first.');
+    }
+    // The chosen model loads now if it was not loaded at start-up.
+    this.starting = true;
+    const provider = await this.models.ensureReady().finally(() => {
+      this.starting = false;
+    });
     if (!provider) {
+      const active = this.models.state().active;
       this.send({
         type: 'finished',
         status: 'error',
-        message: 'No model is ready. Download one and press Use in the Models tab.',
+        message:
+          active?.status === 'error'
+            ? `Could not load ${active.label}: ${active.detail ?? 'unknown error'}`
+            : 'No model is ready. Download one and press Use in the Models tab.',
         steps: 0,
         tokens: 0,
       });

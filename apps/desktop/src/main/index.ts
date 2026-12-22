@@ -1,6 +1,6 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BaseWindow, shell, WebContentsView } from 'electron';
+import { app, BaseWindow, Menu, shell, WebContentsView } from 'electron';
 import { IPC } from '../shared/ipc';
 import { AgentRunner } from './agent-runner';
 import { AutomationBrowser } from './automation-browser';
@@ -84,7 +84,22 @@ function createWindow(): void {
   });
 }
 
+/**
+ * No File / Edit / View bar: the app has its own navigation. macOS keeps a minimal menu, because
+ * there copy, paste and quit only work through menu items.
+ */
+function setMenu(): void {
+  if (process.platform !== 'darwin') {
+    Menu.setApplicationMenu(null);
+    return;
+  }
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]),
+  );
+}
+
 void app.whenReady().then(() => {
+  setMenu();
   createWindow();
   void models.init();
   void dexter.init();

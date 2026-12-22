@@ -17,6 +17,9 @@ export const IPC = {
   cancelDownload: 'models:cancel',
   removeModel: 'models:remove',
   useModel: 'models:use',
+  loadModel: 'models:load',
+  unloadModel: 'models:unload',
+  setDevice: 'models:set-device',
   searchHub: 'models:search-hub',
   listHubFiles: 'models:list-hub-files',
   dexterState: 'dexter:state',
@@ -118,9 +121,13 @@ export type ActiveModelChoice =
 export interface ActiveModelView {
   choice: ActiveModelChoice;
   label: string;
-  status: 'loading' | 'ready' | 'error';
+  /** `idle`: chosen but not loaded yet; it loads on the next goal. */
+  status: 'idle' | 'loading' | 'ready' | 'error';
   detail?: string;
 }
+
+/** Where built-in models run. */
+export type ModelDevice = 'gpu' | 'cpu';
 
 export interface ModelsState {
   hardware: HardwareView | null;
@@ -129,6 +136,7 @@ export interface ModelsState {
   others: ModelCardView[];
   servers: ModelServerView[];
   active: ActiveModelView | null;
+  device: ModelDevice;
   modelsDir: string;
 }
 
@@ -251,6 +259,11 @@ export interface AutoBrowseApi {
   cancelDownload(id: string): void;
   removeModel(id: string): Promise<void>;
   useModel(choice: ActiveModelChoice): Promise<void>;
+  /** Load the chosen model now instead of on the next goal. */
+  loadModel(): Promise<void>;
+  /** Free the memory of the loaded built-in model; it stays chosen. */
+  unloadModel(): Promise<void>;
+  setDevice(device: ModelDevice): Promise<void>;
   searchHub(query: string): Promise<HubResultView[]>;
   listHubFiles(repo: string): Promise<HubFileView[]>;
 

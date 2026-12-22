@@ -46,7 +46,7 @@ export function Nav({
   onSelect: (section: Section) => void;
   /** A goal is running: the Browser item shows it from any section. */
   running: boolean;
-  modelStatus: 'none' | 'loading' | 'ready' | 'error';
+  modelStatus: 'none' | 'idle' | 'loading' | 'ready' | 'error';
 }) {
   return (
     <nav className="nav" aria-label="Sections">
@@ -67,7 +67,7 @@ export function Nav({
           {item.id === 'browser' && running && (
             <span className="nav-dot running" aria-label="running" />
           )}
-          {item.id === 'models' && modelStatus !== 'ready' && (
+          {item.id === 'models' && modelStatus !== 'ready' && modelStatus !== 'idle' && (
             <span className={`nav-dot ${modelStatus}`} aria-label={`model ${modelStatus}`} />
           )}
         </button>

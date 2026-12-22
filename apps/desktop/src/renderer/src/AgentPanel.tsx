@@ -178,7 +178,8 @@ export function AgentPanel({
   }, [entries]);
 
   const active = models?.active;
-  const ready = active?.status === 'ready';
+  // A chosen model that is not loaded yet loads when the goal starts.
+  const ready = active?.status === 'ready' || active?.status === 'idle';
   const hands = dexter?.status === 'ready';
 
   const run = async (event: FormEvent) => {
@@ -204,6 +205,21 @@ export function AgentPanel({
               {active.detail && <span className="hint"> · {active.detail}</span>}
             </span>
             {active.status === 'loading' && <span className="hint">Loading…</span>}
+            {active.status === 'idle' && (
+              <button type="button" className="small" onClick={() => void api.loadModel()}>
+                Load now
+              </button>
+            )}
+            {active.status === 'ready' && active.choice.kind === 'built-in' && (
+              <button
+                type="button"
+                className="small"
+                title="Free the memory the model uses; it loads again on the next goal"
+                onClick={() => void api.unloadModel()}
+              >
+                Unload
+              </button>
+            )}
           </>
         ) : (
           <span className="grow">No model yet.</span>

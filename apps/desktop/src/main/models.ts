@@ -28,11 +28,14 @@ import type {
   ModelCardView,
   ModelServerView,
   ModelSourceView,
+  ModelDevice,
   ModelsState,
 } from '../shared/ipc';
 
 interface Settings {
   activeModel?: ActiveModelChoice;
+  /** Where built-in models run. GPU by default; CPU leaves the graphics card free. */
+  device?: ModelDevice;
 }
 
 /**
@@ -51,6 +54,8 @@ export class ModelService {
   private active: ActiveModelView | null = null;
   private listeners = new Set<(state: ModelsState) => void>();
   private emitTimer: NodeJS.Timeout | undefined;
+  /** The built-in model was unloaded to make room for Dexter and should come back after. */
+  private released = false;
 
   constructor(
     private readonly dir: string,
@@ -63,9 +68,51 @@ export class ModelService {
   async init(): Promise<void> {
     this.hardware = await detectHardware();
     await this.refreshServers();
-    if (this.settings.activeModel) {
-      // Restore the last choice without blocking start-up on loading a large model.
-      void this.use(this.settings.activeModel).catch(() => undefined);
+    const choice = this.settings.activeModel;
+    if (choice?.kind === 'built-in') {
+      // Remember the last model without loading it: a 5 GB model should not fill the GPU at
+      // every start. It loads on the first goal, or when the user presses Load.
+      const model = this.library.get(choice.id);
+      this.active = model
+        ? { choice, label: model.name, status: 'idle', detail: 'loads when you run a goal' }
+        : null;
+      this.emit();
+    } else if (choice) {
+      // Servers and cloud providers have nothing to load.
+      await this.use(choice).catch(() => undefined);
+    } else {
+      this.emit();
+    }
+  }
+
+  /** The provider for a run: loads the chosen built-in model first if needed. */
+  async ensureReady(): Promise<LlmProvider | null> {
+    if (this.active?.status === 'idle') await this.use(this.active.choice);
+    return this.currentProvider();
+  }
+
+  /** Unload the built-in model to free memory; it stays chosen and loads again when needed. */
+  async unloadActive(): Promise<void> {
+    if (this.active?.choice.kind !== 'built-in' || !this.provider) return;
+    await this.dropProvider();
+    this.released = false;
+    this.active = { ...this.active, status: 'idle', detail: 'loads when you run a goal' };
+    this.emit();
+  }
+
+  device(): ModelDevice {
+    return this.settings.device ?? 'gpu';
+  }
+
+  /** Run built-in models on the GPU or the CPU. A loaded model is loaded again on the new one. */
+  async setDevice(device: ModelDevice): Promise<void> {
+    if (device === this.device()) return;
+    this.settings.device = device;
+    this.saveSettings();
+    if (this.active?.choice.kind === 'built-in' && this.provider) {
+      const choice = this.active.choice;
+      await this.dropProvider();
+      await this.use(choice);
     } else {
       this.emit();
     }
@@ -138,6 +185,7 @@ export class ModelService {
       others,
       servers: this.servers,
       active: this.active,
+      device: this.device(),
       modelsDir: this.dir,
     };
   }
@@ -209,6 +257,7 @@ export class ModelService {
     const provider: LlamaCppProviderType = new LlamaCppProvider({
       modelPath: model.path,
       modelName: model.name,
+      gpu: this.device() === 'cpu' ? false : 'auto',
       onLoadProgress: (p) => {
         if (this.active?.status === 'loading') {
           this.active = { ...this.active, detail: `${Math.round(p * 100)} %` };
@@ -247,15 +296,18 @@ export class ModelService {
    */
   async unload(reason: string): Promise<void> {
     const choice = this.settings.activeModel;
-    if (!choice || choice.kind !== 'built-in') return;
+    // Nothing to free when no built-in model is loaded, or when it runs on the CPU.
+    if (!choice || choice.kind !== 'built-in' || !this.provider || this.device() === 'cpu') return;
     await this.dropProvider();
+    this.released = true;
     if (this.active) this.active = { ...this.active, status: 'loading', detail: reason };
     this.emit();
   }
 
   async reload(): Promise<void> {
     const choice = this.settings.activeModel;
-    if (!choice || choice.kind !== 'built-in') return;
+    if (!this.released || !choice || choice.kind !== 'built-in') return;
+    this.released = false;
     await this.dropProvider();
     await this.use(choice);
   }

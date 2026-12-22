@@ -33,6 +33,9 @@ const HANDLED_CHANNELS = [
   IPC.modelsState,
   IPC.removeModel,
   IPC.useModel,
+  IPC.loadModel,
+  IPC.unloadModel,
+  IPC.setDevice,
   IPC.searchHub,
   IPC.listHubFiles,
   IPC.dexterState,
@@ -225,6 +228,15 @@ export function registerIpc(ui: WebContents, services: Services): void {
   });
   ipcMain.handle(IPC.useModel, async (event, choice: ActiveModelChoice) => {
     if (fromUi(event)) await models.use(choice);
+  });
+  ipcMain.handle(IPC.loadModel, async (event) => {
+    if (fromUi(event)) await models.ensureReady();
+  });
+  ipcMain.handle(IPC.unloadModel, async (event) => {
+    if (fromUi(event)) await models.unloadActive();
+  });
+  ipcMain.handle(IPC.setDevice, async (event, device: unknown) => {
+    if (fromUi(event) && (device === 'gpu' || device === 'cpu')) await models.setDevice(device);
   });
   ipcMain.handle(IPC.searchHub, async (event, query: unknown) => {
     if (!fromUi(event) || typeof query !== 'string' || !query.trim()) return [];

@@ -958,3 +958,29 @@ button.danger {
 .log {
   overflow-x: hidden;
 }
+
+/* GPU / CPU choice in the Models section. */
+.device-choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 12px;
+  flex-wrap: wrap;
+}
+
+.device-choice .label {
+  margin: 0 6px 0 0;
+}
+
+.segment {
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 4px 14px;
+}
+
+.segment.selected {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}

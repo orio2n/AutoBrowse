@@ -108,7 +108,7 @@ export function App() {
     void api.runGoal(goal, startUrl ? { startUrl } : {});
   };
 
-  const ready = models?.active?.status === 'ready';
+  const ready = models?.active?.status === 'ready' || models?.active?.status === 'idle';
 
   return (
     <div className="app">
