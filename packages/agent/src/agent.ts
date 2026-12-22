@@ -9,6 +9,7 @@ import {
   type Action,
   type Decision,
 } from './actions';
+import { goalAcceptsCookies } from './cookies';
 import { executeAction } from './execute';
 import { gateFor, type Gate } from './gates';
 import { gestureSucceeded, newPageText, pressGuard, type Hands } from './hands';
@@ -27,6 +28,8 @@ export type AgentEvent =
   | { type: 'decision'; step: number; thought: string; action: Action; description: string }
   | { type: 'gate'; step: number; gate: Gate; description: string }
   | { type: 'outcome'; step: number; ok: boolean; message: string }
+  /** Something the browser did by itself before the step, such as refusing cookies. */
+  | { type: 'notice'; step: number; message: string }
   | { type: 'finished'; status: RunStatus; message: string; steps: number; tokens: number };
 
 export interface ConfirmRequest {
@@ -51,6 +54,12 @@ export interface RunGoalOptions {
   hands?: Hands;
   /** Where the hands act; defaults to the driver when it offers pixel-level access. */
   pointerSurface?: PointerSurface;
+  /**
+   * Cookie banners: "refuse" (the default) closes them with their most privacy-preserving button
+   * before each step; "leave" lets the model deal with them. A goal that asks to accept cookies
+   * counts as "leave".
+   */
+  cookieBanners?: 'refuse' | 'leave';
 }
 
 export interface RunResult {
@@ -78,6 +87,11 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
   let step = 0;
   let repeats = 0;
   let note: string | undefined;
+  const refuseCookies =
+    (options.cookieBanners ?? 'refuse') === 'refuse' && !goalAcceptsCookies(goal)
+      ? driver.refuseCookies?.bind(driver)
+      : undefined;
+  let lastPageUrl: string | undefined;
 
   const finish = (status: RunStatus, message: string): RunResult => {
     emit({ type: 'finished', status, message, steps: step, tokens });
@@ -96,6 +110,25 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
       if (signal?.aborted) return finish('stopped', 'Stopped by the user');
       step += 1;
       emit({ type: 'thinking', step });
+
+      const pageUrl = refuseCookies ? await driver.currentUrl().catch(() => '') : '';
+      // Only web pages have cookie banners (not a blank tab or the app's own pages).
+      if (refuseCookies && /^https?:/i.test(pageUrl)) {
+        // Consent scripts often load after the page: give a new page a moment to show its banner.
+        const waitMs = pageUrl !== lastPageUrl ? 800 : 0;
+        lastPageUrl = pageUrl;
+        const refusal = await refuseCookies({ waitMs }).catch(() => null);
+        if (refusal) {
+          const message = `Refused optional cookies: clicked "${refusal.label}"`;
+          emit({ type: 'notice', step, message });
+          history.push({
+            description: 'Cookie banner (handled by the browser)',
+            ok: true,
+            message: `${message}; the banner is closed`,
+          });
+        }
+        if (signal?.aborted) return finish('stopped', 'Stopped by the user');
+      }
 
       const snapshot = await driver.snapshot();
       if (repeats >= REPEAT_STOP) {

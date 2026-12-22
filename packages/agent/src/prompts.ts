@@ -29,6 +29,8 @@ Rules:
 - One action per turn. After each action you see the new page.
 - The goal is achieved as soon as its last requested step has succeeded, for example right after the click that opens the requested picture or page. Then reply with done; do not click again.
 - Do not repeat an action that already worked.
+- A dialog marked (modal) covers the page: deal with it first, then use the page behind it.
+- Cookie banners: refuse optional cookies (Refuse, Reject all, Only necessary, Continue without accepting). Never accept all cookies unless the goal asks to.
 - Write result, question and reason in the language the goal is written in (a French goal gets a French result).
 {{gestureRule}}
 Reply with JSON only, with three fields in this order:

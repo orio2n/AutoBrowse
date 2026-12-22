@@ -66,6 +66,8 @@ export class AgentRunner {
         });
       } else if (event.type === 'outcome') {
         this.sessions.updateStep(session.id, event.step, { ok: event.ok, outcome: event.message });
+      } else if (event.type === 'notice') {
+        this.sessions.addNote(session.id, event.step, event.message);
       } else if (event.type === 'finished') {
         void this.browser.driver
           .currentUrl()

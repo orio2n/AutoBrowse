@@ -107,6 +107,19 @@ export class SessionStore {
     this.changed(false);
   }
 
+  /** Add a note to a step: something the browser did by itself, such as refusing cookies. */
+  addNote(id: string, step: number, note: string): void {
+    const session = this.get(id);
+    if (!session) return;
+    let existing = session.steps.find((s) => s.step === step);
+    if (!existing) {
+      existing = { step };
+      session.steps.push(existing);
+    }
+    existing.notes = [...(existing.notes ?? []), note];
+    this.changed(false);
+  }
+
   finish(
     id: string,
     result: { status: SessionView['status']; message: string; tokens: number; endUrl?: string },

@@ -512,6 +512,25 @@ button.stop {
   font-style: italic;
 }
 
+/* Something the browser did by itself before the step, such as refusing cookies. */
+.notice {
+  color: var(--muted);
+  font-size: 12px;
+  padding-left: 18px;
+  position: relative;
+}
+
+.notice::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 0.45em;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ok);
+}
+
 .entry.step.ok > span {
   color: var(--ok);
 }

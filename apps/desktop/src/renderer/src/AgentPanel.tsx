@@ -9,6 +9,7 @@ const GATE_TITLES: Record<Gate['kind'], string> = {
   download: 'This may download a file',
   irreversible: 'This may not be reversible',
   'off-allowlist': 'This leaves the allowed sites',
+  consent: 'This accepts cookies',
 };
 
 const STATUS_TEXT = {
@@ -37,6 +38,8 @@ type Entry =
       action?: string;
       ok?: boolean;
       outcome?: string;
+      /** What the browser did by itself before the step, such as refusing cookies. */
+      notices?: string[];
       thinking: boolean;
     }
   | { key: string; kind: 'request'; request: AgentRequest; open: boolean }
@@ -85,6 +88,14 @@ function reduce(entries: Entry[], event: AgentEventView): Entry[] {
       });
     case 'outcome':
       return updateStep(event.step, { ok: event.ok, outcome: event.message });
+    case 'notice': {
+      const current = entries.find(
+        (e) =>
+          e.kind === 'step' && e.step === event.step && e.key.startsWith(`${runKey(entries)}-`),
+      );
+      const notices = current?.kind === 'step' ? (current.notices ?? []) : [];
+      return updateStep(event.step, { notices: [...notices, event.message] });
+    }
     case 'gate':
       return entries;
     case 'request':
@@ -301,6 +312,11 @@ function EntryView({ entry, onOpenAutomations }: { entry: Entry; onOpenAutomatio
             <span className="step-number">{entry.step}</span>
             <span className="grow">{entry.action ?? (entry.thinking ? 'Thinking…' : '')}</span>
           </div>
+          {entry.notices?.map((notice) => (
+            <div key={notice} className="notice">
+              {notice}
+            </div>
+          ))}
           {entry.thought && <div className="thought">{entry.thought}</div>}
           {entry.outcome && <span>{entry.outcome}</span>}
         </div>

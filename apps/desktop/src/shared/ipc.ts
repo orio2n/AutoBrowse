@@ -175,6 +175,8 @@ export interface SessionStepView {
   thought?: string;
   ok?: boolean;
   outcome?: string;
+  /** What the browser did by itself before the step, such as refusing cookies. */
+  notes?: string[];
 }
 
 /** A goal the agent ran: when, with which model, how it ended, and every step. */

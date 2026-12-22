@@ -5,6 +5,7 @@
  *   npm run bench -- --agent llm --model path/to/model.gguf
  *   npm run bench -- --agent llm --provider ollama --model qwen2.5:7b      local server
  *   npm run bench -- --agent llm --model <gguf> --dexter                  with the Dexter mouse model
+ *   npm run bench -- --agent llm --model <gguf> --cookies leave           banners left to the model
  * Tasks that need a mouse model (L3 widgets) run only with --dexter, or with the scripted agent.
  * Results are printed and saved to bench/results/ (git-ignored).
  */
@@ -30,6 +31,7 @@ const { values } = parseArgs({
     task: { type: 'string' },
     headed: { type: 'boolean', default: false },
     dexter: { type: 'boolean', default: false },
+    cookies: { type: 'string', default: 'refuse' },
   },
 });
 
@@ -58,6 +60,7 @@ const dexter = values.dexter ? await startDexter() : null;
 
 async function createAgent(): Promise<BenchAgent> {
   if (values.agent === 'scripted') return scriptedAgent;
+  const cookieBanners = values.cookies === 'leave' ? 'leave' : 'refuse';
   if (values.agent !== 'llm') throw new Error(`Unknown agent "${values.agent}" (scripted or llm)`);
   if (!values.model) throw new Error('--agent llm needs --model');
   if (values.provider === 'built-in') {
@@ -68,7 +71,7 @@ async function createAgent(): Promise<BenchAgent> {
     console.log(`Loading ${modelPath}…`);
     await provider.load();
     console.log(`Model loaded on ${(await provider.backend()) || 'CPU'}`);
-    return createLlmAgent(provider, dexter?.hands);
+    return createLlmAgent(provider, dexter?.hands, { cookieBanners });
   }
   const preset = PROVIDER_PRESETS.find((p) => p.id === values.provider);
   if (!preset) {
@@ -79,6 +82,7 @@ async function createAgent(): Promise<BenchAgent> {
   return createLlmAgent(
     new OpenAICompatibleProvider({ ...preset, model: values.model }),
     dexter?.hands,
+    { cookieBanners },
   );
 }
 

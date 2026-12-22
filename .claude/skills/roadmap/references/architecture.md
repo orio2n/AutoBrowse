@@ -188,6 +188,7 @@ Format: **ID — Title** · Status · Date, then Context, Decision, Alternatives
 - **Decision:** build snapshots from CDP (`Accessibility.getFullAXTree`, plus `DOMSnapshot` for visibility and bounding boxes), keep interactive and text-bearing nodes, prioritise the visible area, and give each node a numeric ref valid for one turn.
 - **Consequences:** the model never writes selectors; accessible names survive redesigns better than CSS. Canvas-heavy apps need the optional vision-model path (M3).
 - **Outcome of spike B (2026-12-21):** median of 2.7k tokens on ten real sites, but long pages reach 5–10k. Follow-ups: visible area first, collapsed long lists. See `docs/spikes/spike-b-snapshot.md`.
+- **Update (2026-12-22):** a dialog with the `modal` property is rendered first, marked `(modal)`, followed by `Behind the dialog (usable once the dialog is closed):` and the rest of the page, so a cookie or sign-in prompt cannot be pushed past the size limit by a long page. Option lists (combobox, listbox) show 10 options plus the selected one, then `… N more options`. Found on Instagram, where the cookie prompt came after two lists of 53 languages.
 
 ### ADR-005 — One schema-constrained action per turn · Accepted · 2026-12-21
 

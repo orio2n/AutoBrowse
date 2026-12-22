@@ -139,4 +139,46 @@ describe('canvas', () => {
     expect(text).toContain('canvas');
     expect(elements.size).toBe(0);
   });
+
+  it('shows a modal dialog first, ahead of a long page', () => {
+    const modal = { properties: [{ name: 'modal', value: { type: 'boolean', value: true } }] };
+    const links = Array.from({ length: 40 }, (_, i) => node('link', `Footer link ${i + 1}`));
+    const nodes = tree(
+      node('main', '', [node('textbox', 'User name')]),
+      ...links,
+      node(
+        'dialog',
+        'Cookies',
+        [node('button', 'Allow all cookies'), node('button', 'Decline optional cookies')],
+        modal,
+      ),
+    );
+
+    const lines = buildSnapshot(nodes, { maxChars: 300 }).text.split('\n');
+
+    expect(lines.slice(0, 4)).toEqual([
+      'dialog "Cookies" (modal)',
+      '  [1] button "Allow all cookies"',
+      '  [2] button "Decline optional cookies"',
+      'Behind the dialog (usable once the dialog is closed):',
+    ]);
+    expect(lines[5]).toBe('  [3] textbox "User name" value=""');
+  });
+
+  it('cuts long option lists short but keeps the selected option', () => {
+    const selected = {
+      properties: [{ name: 'selected', value: { type: 'boolean', value: true } }],
+    };
+    const options = Array.from({ length: 30 }, (_, i) =>
+      node('option', `Language ${i + 1}`, [], i === 24 ? selected : {}),
+    );
+    const nodes = tree(node('combobox', 'Language', [node('MenuListPopup', '', options)]));
+
+    const text = buildSnapshot(nodes).text;
+
+    expect(text).toContain('[11] option "Language 10"');
+    expect(text).not.toContain('Language 11"');
+    expect(text).toContain('[12] option "Language 25" (selected)');
+    expect(text).toContain("… 19 more options (select takes any option's name)");
+  });
 });

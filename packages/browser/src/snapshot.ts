@@ -88,6 +88,10 @@ const CONTAINER_ROLES = new Set([
 /** Containers whose name already contains all their text (Chrome builds row names from cells). */
 const NAME_HOLDS_TEXT_ROLES = new Set(['row', 'heading']);
 
+/** Lists whose options are cut short past `MAX_LIST_OPTIONS`: a language picker has 50+. */
+const OPTION_LIST_ROLES = new Set(['combobox', 'listbox']);
+const MAX_LIST_OPTIONS = 10;
+
 const TEXT_ROLES = new Set(['StaticText', 'text']);
 const SKIPPED_ROLES = new Set(['InlineTextBox', 'LineBreak']);
 
@@ -182,8 +186,13 @@ export function buildSnapshot(nodes: AXNode[], options: BuildSnapshotOptions = {
     chars += full.length + 1;
   };
 
+  // Options of the list being visited: how many were shown and how many left out.
+  let list: { shown: number; hidden: number } | undefined;
+  // Modal dialogs are shown first, then skipped where they sit in the tree.
+  const skip = new Set<string>();
+
   const visit = (node: AXNode | undefined, depth: number, suppressText: boolean): void => {
-    if (!node) return;
+    if (!node || skip.has(node.nodeId)) return;
     const children = (node.childIds ?? []).map((id) => byId.get(id));
     const role = stringValue(node.role);
 
@@ -204,6 +213,14 @@ export function buildSnapshot(nodes: AXNode[], options: BuildSnapshotOptions = {
     }
 
     if (INTERACTIVE_ROLES.has(role) && node.backendDOMNodeId !== undefined) {
+      if (role === 'option' && list) {
+        const selected = propertyValue(node, 'selected');
+        if (list.shown >= MAX_LIST_OPTIONS && selected !== true && selected !== 'true') {
+          list.hidden += 1;
+          return;
+        }
+        list.shown += 1;
+      }
       const ref = nextRef++;
       const value = stringValue(node.value);
       const element: SnapshotElement = { ref, role, name, backendNodeId: node.backendDOMNodeId };
@@ -224,7 +241,18 @@ export function buildSnapshot(nodes: AXNode[], options: BuildSnapshotOptions = {
       );
       lastText = name;
       if (!LEAF_INTERACTIVE_ROLES.has(role)) {
+        const outer = list;
+        if (OPTION_LIST_ROLES.has(role)) list = { shown: 0, hidden: 0 };
         for (const child of children) visit(child, depth + 1, true);
+        if (list && list !== outer && list.hidden > 0) {
+          emit(
+            depth + 1,
+            role === 'combobox'
+              ? `… ${list.hidden} more options (select takes any option's name)`
+              : `… ${list.hidden} more options`,
+          );
+        }
+        list = outer;
       }
       return;
     }
@@ -261,6 +289,26 @@ export function buildSnapshot(nodes: AXNode[], options: BuildSnapshotOptions = {
   };
 
   if (root) {
+    // A modal dialog (cookie prompt, sign-in box...) blocks the page behind it: show it first, so
+    // the model sees it and a long page cannot push it past the size limit.
+    const modals = nodes.filter((n) => {
+      const role = stringValue(n.role);
+      const modal = propertyValue(n, 'modal');
+      return (
+        !n.ignored &&
+        (role === 'dialog' || role === 'alertdialog') &&
+        (modal === true || modal === 'true')
+      );
+    });
+    for (const modal of modals) {
+      const name = stringValue(modal.name);
+      emit(0, `${stringValue(modal.role)}${name ? ` ${quote(name, maxName)}` : ''} (modal)`);
+      for (const id of modal.childIds ?? []) visit(byId.get(id), 1, false);
+      skip.add(modal.nodeId);
+    }
+    if (modals.length > 0) {
+      emit(0, 'Behind the dialog (usable once the dialog is closed):');
+    }
     // The root web area's name is the page title, shown separately by the driver.
     for (const id of root.childIds ?? []) visit(byId.get(id), 0, false);
   }

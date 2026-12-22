@@ -46,7 +46,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 - [x] Action schema v1 (`navigate`, `click`, `type`, `select`, `press`, `scroll`, `wait`, `extract`, `ask_user`, `done`, `fail`) as zod schemas exported to JSON Schema
 - [x] Executor loop with a maximum number of iterations, timeouts, and a retry when a ref has gone stale
-- [ ] Snapshot follow-ups from spike B: visible area first, long lists collapsed, so long pages stay near 3k tokens
+- [ ] Snapshot follow-ups from spike B: visible area first, long lists collapsed, so long pages stay near 3k tokens. 🟡 Modal dialogs now come first (they block the page behind them) and option lists past 10 are cut short, keeping the selected option; visible area first still to do
 - [x] Provider: OpenAI-compatible client with a configurable base URL and model, and presets for Atomic Chat, Ollama, LM Studio and llama-server
 - [x] UI: instruction box, embedded browser, live action log (thought, action, result), Stop button
 - [x] Highlight the target element before each action, so the user sees what is about to be clicked
@@ -70,11 +70,13 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - [ ] `ask_user`: the agent asks a question mid-run and continues with the answer
 - [ ] Login handoff: when a sign-in is needed, the agent pauses and the user signs in in the embedded browser; the session persists in the isolated profile
 - [ ] Run history in SQLite: steps, actions, results and screenshots of every run (ADR-008). 🟡 The Sessions section keeps every run with its steps, result, model and tokens (search, run again, delete), stored in `sessions.json` for now; SQLite and screenshots still to do
-- [ ] Bench L3 (multi-page, multi-step) and L4 (robustness: cookie banners, pop-ups, slow loads, layout variants)
+- [ ] Bench L3 (multi-page, multi-step) and L4 (robustness: cookie banners, pop-ups, slow loads, layout variants). 🟡 L4 has two cookie-banner tasks (a French modal that blocks the page, an English bottom bar), whose checks also require the banner to be refused
 
 **Done when:** L3 ≥ 50 % and L4 ≥ 50 %; a user can fix a failing step by rewording it and rerun from that step.
 
 **Safety baseline:** each plan has a domain allowlist, inferred from the goal and shown to the user; navigating outside it asks first. Cookie banners are answered with the most privacy-preserving choice unless the user says otherwise.
+
+- [x] Cookie banners (landed early, 2026-12-22): before each step the browser presses the refuse button of a consent prompt (known platforms such as OneTrust, Didomi, Cookiebot, Usercentrics; otherwise refuse labels in six languages, inside a dialog or bar that talks about cookies), in the page, its shadow roots and same-site frames, and the step log says so. A click that accepts cookies asks first. A goal that asks to accept cookies turns this off. Not yet: banners in a frame from another site, and prompts whose only refusal is inside a settings panel (left to the model)
 
 ---
 
@@ -167,3 +169,4 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - 2026-12-21: priority change requested by the maintainer: the app hosts and downloads its own models. M3's built-in runtime, catalog and downloader move up and ship with the M1 agent loop.
 - 2026-12-21: the maintainer asked for Dexter-1 0.8B (SteelmanLabs), a mouse-control model, as an optional second model: added to M3 (ADR-011), with L3 bench tasks that need pixel-level mouse work.
 - 2026-12-21: the maintainer asked for an app organised like a taskbar, with sections for the browser, the model market, sessions and automations: the Sessions part of M2's run history and the Automations part of M4's recipes landed early, on interim JSON storage (ADR-008).
+- 2026-12-22: the maintainer hit an Instagram cookie prompt the agent did not refuse (the dialog sat after 100 language options, past the snapshot limit). Automatic cookie refusal from M2's safety baseline landed early, with modal-first snapshots, collapsed option lists, a consent gate and two L4 bench tasks.

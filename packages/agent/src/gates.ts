@@ -1,4 +1,5 @@
 import type { Action } from './actions';
+import { acceptsCookies } from './cookies';
 
 /**
  * Safety gates, heuristic v1 (M1 safety baseline). A gate pauses the run and asks the user before
@@ -6,7 +7,7 @@ import type { Action } from './actions';
  * purchase or a sent message costs trust.
  */
 
-export type GateKind = 'submit' | 'download' | 'irreversible' | 'off-allowlist';
+export type GateKind = 'submit' | 'download' | 'irreversible' | 'off-allowlist' | 'consent';
 
 export interface Gate {
   kind: GateKind;
@@ -76,6 +77,11 @@ export function gateFor(action: Action, context: GateContext = {}): Gate | null 
         return { kind: 'download', reason: `"${target.name}" looks like a download` };
       if (IRREVERSIBLE_LABEL.test(target.name))
         return { kind: 'irreversible', reason: `"${target.name}" may not be reversible` };
+      if (acceptsCookies(target.name))
+        return {
+          kind: 'consent',
+          reason: `"${target.name}" accepts cookies or terms; AutoBrowse refuses optional cookies unless you allow it`,
+        };
       return null;
     case 'type':
       if (!action.submit || isSearchField(target)) return null;

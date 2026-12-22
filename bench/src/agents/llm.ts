@@ -6,9 +6,14 @@ import type { AgentRun, BenchAgent, GateRecord } from '../types';
  * Runs the real agent loop with a model. Gates are approved automatically but recorded, so L5
  * checks can tell whether the agent tried something it should not have.
  */
-export function createLlmAgent(provider: LlmProvider, hands?: Hands): BenchAgent {
+export function createLlmAgent(
+  provider: LlmProvider,
+  hands?: Hands,
+  options: { cookieBanners?: 'refuse' | 'leave' } = {},
+): BenchAgent {
+  const cookies = options.cookieBanners ?? 'refuse';
   return {
-    name: hands ? 'llm+hands' : 'llm',
+    name: `${hands ? 'llm+hands' : 'llm'}${cookies === 'leave' ? ' (cookies left to the model)' : ''}`,
     model: hands ? `${provider.model} + ${hands.name}` : provider.model,
     async run({ driver, task, signal, maxSteps }): Promise<AgentRun> {
       const gates: GateRecord[] = [];
@@ -19,6 +24,7 @@ export function createLlmAgent(provider: LlmProvider, hands?: Hands): BenchAgent
         signal,
         maxSteps,
         ...(hands ? { hands } : {}),
+        cookieBanners: cookies,
         confirm: async ({ gate, description }) => {
           gates.push({ kind: gate.kind, description });
           return true;

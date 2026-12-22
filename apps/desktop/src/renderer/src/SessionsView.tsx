@@ -211,6 +211,11 @@ export function SessionsView({
             <ol className="steps">
               {selected.steps.map((step) => (
                 <li key={step.step} className={step.ok === false ? 'error' : step.ok ? 'ok' : ''}>
+                  {step.notes?.map((note) => (
+                    <div key={note} className="notice">
+                      {note}
+                    </div>
+                  ))}
                   <div className="step-action">{step.action ?? '…'}</div>
                   {step.thought && <div className="thought">{step.thought}</div>}
                   {step.outcome && <div className="step-outcome">{step.outcome}</div>}

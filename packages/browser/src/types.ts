@@ -1,3 +1,4 @@
+import type { CookieRefusal } from './consent';
 import type { KeyName } from './keys';
 
 /** One element of a page snapshot that the agent can refer to by its `ref` number. */
@@ -50,6 +51,11 @@ export interface BrowserDriver {
   /** The element a ref pointed to in the latest snapshot, if any. */
   element(ref: number): SnapshotElement | undefined;
   currentUrl(): Promise<string>;
+  /**
+   * Close a cookie banner with its most privacy-preserving button, waiting up to `waitMs` for one
+   * to appear. Optional: drivers that cannot look into the page leave banners to the model.
+   */
+  refuseCookies?(options?: { waitMs?: number }): Promise<CookieRefusal | null>;
 }
 
 /** A rectangle in CSS pixels of the viewport. */

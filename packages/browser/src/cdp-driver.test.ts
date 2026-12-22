@@ -137,6 +137,15 @@ describe('CdpDriver with a real Chrome', () => {
     expect((await driver.snapshot()).text).toContain('Picked de');
   });
 
+  it('accepts the option itself, for select and for click', async (ctx) => {
+    if (!browser) ctx.skip();
+    await driver.navigate(`${baseUrl}/`);
+    await driver.select(await ref('option', 'France'), 'France');
+    expect((await driver.snapshot()).text).toContain('Picked fr');
+    await driver.click(await ref('option', 'Germany'));
+    expect((await driver.snapshot()).text).toContain('Picked de');
+  });
+
   it('ticks a checkbox by clicking it', async (ctx) => {
     if (!browser) ctx.skip();
     await driver.navigate(`${baseUrl}/`);

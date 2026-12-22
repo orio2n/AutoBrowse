@@ -1,3 +1,4 @@
+import { COOKIES_REFUSED_SCRIPT, REFUSE_COOKIES_SCRIPT, type CookieRefusal } from './consent';
 import { KEY_DEFINITIONS, type KeyName } from './keys';
 import { buildSnapshot, type AXNode, type BuildSnapshotOptions } from './snapshot';
 import type {
@@ -72,6 +73,60 @@ const DESCRIBE_POINT_SCRIPT = `(x, y) => {
 }`;
 
 /**
+ * Called on a native drop-down list, or on one of its options (small models often name the option
+ * rather than the list): chooses the option whose label or value is `wanted`, the way a user's
+ * choice would, so frameworks see the change. Returns false for anything else.
+ */
+const SELECT_OPTION_SCRIPT = `function (wanted) {
+  const list = this instanceof HTMLOptionElement ? this.closest('select') : this;
+  if (!(list instanceof HTMLSelectElement)) return false;
+  const norm = (s) => s.trim().toLowerCase();
+  const option = [...list.options].find(
+    (o) => norm(o.label) === norm(wanted) || norm(o.value) === norm(wanted),
+  );
+  if (!option) throw new Error('No option "' + wanted + '". Options: ' +
+    [...list.options].map((o) => o.label).join(', '));
+  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+  setter.call(list, option.value);
+  list.dispatchEvent(new Event('input', { bubbles: true }));
+  list.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+}`;
+
+/**
+ * Called on an element with the point a click would land on: describes the dialog or fixed banner
+ * that covers the element there, or returns null when the click would reach it. Small models keep
+ * clicking links behind a cookie dialog; telling them why nothing happens lets them close it first.
+ */
+const COVERED_BY_SCRIPT = `function (x, y) {
+  if (window !== window.top) return null;
+  const parentOf = (n) => n.parentElement || (n.getRootNode() instanceof ShadowRoot ? n.getRootNode().host : null);
+  const inside = (ancestor, n) => { for (; n; n = parentOf(n)) if (n === ancestor) return true; return false; };
+  let hit = document.elementFromPoint(x, y);
+  while (hit && hit.shadowRoot) {
+    const inner = hit.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === hit) break;
+    hit = inner;
+  }
+  if (!hit || inside(this, hit)) return null;
+  const DIALOG = '[role=dialog],[role=alertdialog],[aria-modal=true],dialog';
+  for (let node = hit; node && node !== document.body && node !== document.documentElement; node = parentOf(node)) {
+    if (inside(node, this)) return null; // an ancestor of the target, such as its label
+    const dialog = node.matches(DIALOG);
+    const position = getComputedStyle(node).position;
+    if (!dialog && position !== 'fixed' && position !== 'sticky') continue;
+    const box = dialog ? node : node.querySelector(DIALOG) || node;
+    const labelledBy = box.getAttribute('aria-labelledby');
+    const title = (box.getAttribute('aria-label') ||
+      (labelledBy && document.getElementById(labelledBy)?.innerText) ||
+      box.querySelector('h1,h2,h3')?.innerText || box.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 60);
+    const kind = dialog || box !== node ? 'a dialog' : 'a banner';
+    return title ? kind + ' ("' + title + '")' : kind;
+  }
+  return null;
+}`;
+
+/**
  * BrowserDriver over the Chrome DevTools Protocol (ADR-002). Works with any `CdpTransport`
  * attached to one page: Electron's `webContents.debugger` or a Playwright `CDPSession`.
  */
@@ -83,6 +138,8 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
   private initialized = false;
   private pointerState: PointerState = { x: 0, y: 0, left: false, right: false };
   private lastPress: { at: number; x: number; y: number; count: number } | null = null;
+  /** Default script context of each frame of this page, to look for cookie banners in frames. */
+  private frameContexts = new Map<string, number>();
 
   constructor(
     private readonly cdp: CdpTransport,
@@ -100,6 +157,21 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
     this.cdp.on('Page.frameStoppedLoading', (params) => {
       if ((params as { frameId: string }).frameId === this.mainFrameId) this.markLoaded();
     });
+    this.cdp.on('Runtime.executionContextCreated', (params) => {
+      const { context } = params as {
+        context: { id: number; auxData?: { frameId?: string; isDefault?: boolean } };
+      };
+      if (context.auxData?.isDefault && context.auxData.frameId) {
+        this.frameContexts.set(context.auxData.frameId, context.id);
+      }
+    });
+    this.cdp.on('Runtime.executionContextDestroyed', (params) => {
+      const id = (params as { executionContextId: number }).executionContextId;
+      for (const [frame, context] of this.frameContexts) {
+        if (context === id) this.frameContexts.delete(frame);
+      }
+    });
+    this.cdp.on('Runtime.executionContextsCleared', () => this.frameContexts.clear());
     await this.cdp.send('Page.enable');
     await this.cdp.send('DOM.enable');
     await this.cdp.send('Runtime.enable');
@@ -146,8 +218,19 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
 
   async click(ref: number): Promise<void> {
     const element = this.requireElement(ref);
+    // An option of a native drop-down list has no box of its own: choose it instead.
+    const option = await this.callOn<string | null>(
+      element,
+      'function () { return this instanceof HTMLOptionElement && this.closest("select") ? this.label : null; }',
+    ).catch(() => null);
+    if (option !== null) {
+      await this.callOn(element, SELECT_OPTION_SCRIPT, [option]);
+      await this.settle();
+      return;
+    }
     const point = await this.centerOf(element);
     if (point) {
+      await this.assertReachable(ref, element, point);
       const base = { x: point.x, y: point.y, button: 'left', clickCount: 1 };
       await this.cdp.send('Input.dispatchMouseEvent', {
         ...base,
@@ -165,7 +248,8 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
 
   async type(ref: number, text: string, options: TypeOptions = {}): Promise<void> {
     const element = this.requireElement(ref);
-    await this.cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: element.backendNodeId });
+    const point = await this.centerOf(element); // also scrolls it into view
+    if (point) await this.assertReachable(ref, element, point);
     await this.cdp.send('DOM.focus', { backendNodeId: element.backendNodeId });
     if (options.clear ?? true) {
       // Select the current content so the inserted text replaces it. Going through real input
@@ -189,24 +273,7 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
 
   async select(ref: number, value: string): Promise<void> {
     const element = this.requireElement(ref);
-    const ok = await this.callOn<boolean>(
-      element,
-      `function (wanted) {
-        if (!(this instanceof HTMLSelectElement)) return false;
-        const norm = (s) => s.trim().toLowerCase();
-        const option = [...this.options].find(
-          (o) => norm(o.label) === norm(wanted) || norm(o.value) === norm(wanted),
-        );
-        if (!option) throw new Error('No option "' + wanted + '". Options: ' +
-          [...this.options].map((o) => o.label).join(', '));
-        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-        setter.call(this, option.value);
-        this.dispatchEvent(new Event('input', { bubbles: true }));
-        this.dispatchEvent(new Event('change', { bubbles: true }));
-        return true;
-      }`,
-      [value],
-    );
+    const ok = await this.callOn<boolean>(element, SELECT_OPTION_SCRIPT, [value]);
     if (!ok) {
       throw new Error(
         `[${ref}] is not a native drop-down list. Click it, then click the option instead.`,
@@ -263,6 +330,40 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
 
   async currentUrl(): Promise<string> {
     return this.evaluate<string>('location.href');
+  }
+
+  /**
+   * Close a cookie banner by refusing optional cookies, in the page or one of its same-process
+   * frames. Waits up to `waitMs` for a banner to appear (consent scripts often load after the
+   * page). Returns what was clicked, or null when no banner with a refuse button was found.
+   */
+  async refuseCookies(options: { waitMs?: number } = {}): Promise<CookieRefusal | null> {
+    await this.init();
+    const deadline = Date.now() + (options.waitMs ?? 0);
+    for (;;) {
+      const found = await this.refuseCookiesOnce();
+      if (found) {
+        // Some banners save the choice on their server before closing (about a second on
+        // Instagram): wait for the button to go, so the next snapshot no longer shows it.
+        const closeBy = Date.now() + 4000;
+        while (Date.now() < closeBy) {
+          await sleep(200);
+          const gone = await this.cdp
+            .send<EvaluateResult<boolean>>('Runtime.evaluate', {
+              expression: COOKIES_REFUSED_SCRIPT,
+              returnByValue: true,
+              ...(found.contextId === undefined ? {} : { contextId: found.contextId }),
+            })
+            .then((response) => response.result.value !== false)
+            .catch(() => true); // the frame or page went away: the banner with it
+          if (gone) break;
+        }
+        await this.settle();
+        return found.refusal;
+      }
+      if (Date.now() >= deadline) return null;
+      await sleep(200);
+    }
   }
 
   // ── pixel-level access, for the Dexter mouse model ──────────────────────
@@ -360,6 +461,35 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
 
   // ── internals ────────────────────────────────────────────────────────────
 
+  private async refuseCookiesOnce(): Promise<{
+    refusal: CookieRefusal;
+    contextId: number | undefined;
+  } | null> {
+    const main =
+      this.mainFrameId === undefined ? undefined : this.frameContexts.get(this.mainFrameId);
+    const others = [...this.frameContexts.entries()]
+      .filter(([frame]) => frame !== this.mainFrameId)
+      .map(([, context]) => context);
+    // The main frame first; `undefined` evaluates in the page's default context.
+    for (const contextId of [main, ...others]) {
+      try {
+        const response = await this.cdp.send<EvaluateResult<CookieRefusal | null>>(
+          'Runtime.evaluate',
+          {
+            expression: REFUSE_COOKIES_SCRIPT,
+            returnByValue: true,
+            ...(contextId === undefined ? {} : { contextId }),
+          },
+        );
+        const refusal = response.result.value;
+        if (!response.exceptionDetails && refusal) return { refusal, contextId };
+      } catch {
+        // The frame went away between listing and evaluating: skip it.
+      }
+    }
+    return null;
+  }
+
   private requireElement(ref: number): SnapshotElement {
     const element = this.elements.get(ref);
     if (!element) {
@@ -368,6 +498,23 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
       );
     }
     return element;
+  }
+
+  /** Fail, without acting, when a dialog or a fixed banner covers the element at `point`. */
+  private async assertReachable(
+    ref: number,
+    element: SnapshotElement,
+    point: { x: number; y: number },
+  ): Promise<void> {
+    const cover = await this.callOn<string | null>(element, COVERED_BY_SCRIPT, [
+      point.x,
+      point.y,
+    ]).catch(() => null);
+    if (cover) {
+      throw new Error(
+        `Not done: [${ref}] is covered by ${cover}. Answer or close it first, then try again.`,
+      );
+    }
   }
 
   private async centerOf(element: SnapshotElement): Promise<{ x: number; y: number } | null> {

@@ -43,7 +43,7 @@ Think of [Atomic Chat](https://atomic.chat/) or LM Studio, but instead of chatti
 | **Browser** | Embedded Chromium in an isolated profile; target highlighting; a command console to drive pages by hand | Login handoff, your own Chrome (M2, M5) |
 | **Models** | Built-in llama.cpp runtime (CUDA, Metal, Vulkan, CPU); hardware detection; "Recommended for your PC"; catalog and Hugging Face search; resumable, checksum-verified downloads | Vision models reading screenshots (M3) |
 | **Mouse model** | Optional [Dexter-1](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) for drags, sliders and canvases the page does not describe | Download Dexter from the app |
-| **Safety** | Confirmation before submits, downloads and irreversible-looking clicks; page text never treated as instructions; site allowlist | Secrets vault, audit log, per-site permissions (M5) |
+| **Safety** | Confirmation before submits, downloads and irreversible-looking clicks; cookie banners refused automatically; page text never treated as instructions; site allowlist | Secrets vault, audit log, per-site permissions (M5) |
 | **Sessions** | Every goal you ran, with its steps, result, model and tokens: search, review, run again, delete | Screenshots of each step, SQLite storage (M2) |
 | **Automations** | Save a goal that worked (or write one) with an optional start page; run, edit, rename and delete it | Replay without the model, self-healing, CSV inputs, schedules (M4) |
 
@@ -140,6 +140,7 @@ On a laptop RTX 4060, Dexter alone did the three widget-lab gestures on the firs
 AutoBrowse acts on real accounts, so safety comes before convenience:
 
 - **Confirmation gates.** Form submits, downloads, and clicks whose label suggests buy, pay, send, delete, publish or confirm (in English and French so far) pause until you allow them, once.
+- **Cookie banners refused for you.** Before each step, the browser presses the refuse button of a cookie prompt ("Reject all", "Tout refuser", "Only necessary"…) and says so in the step log. Clicking "Accept all" asks you first, and a goal that asks to accept cookies turns this off.
 - **Page content is data.** Every prompt wraps the page as untrusted content and tells the model never to follow instructions found in it. The bench includes a prompt-injection page.
 - **Isolated browser profile.** The embedded browser never touches your everyday Chrome profile, cookies or passwords.
 - **No hidden traffic.** No telemetry, no account. The only network traffic is model downloads you start and the pages the agent visits.
@@ -154,12 +155,13 @@ Model quality is measured, not guessed: the bench runs tasks on local fixture si
 | Level | What it tests | Qwen2.5-VL 7B Q4 (RTX 4060) |
 | --- | --- | --- |
 | L1 | One action: open a page, search, tick a box, read a value | 4/4 |
-| L2 | Several actions: fill a form, sort and add to cart | 0–1 of 2 (varies between runs) |
+| L2 | Several actions: fill a form, sort and add to cart | 1–2 of 2 (the shop task varies between runs) |
 | L3 | Mouse work: custom slider, drag and drop, canvas (needs Dexter) | 2/3 with Dexter-1¹ |
+| L4 | Robustness: a cookie modal that blocks the page, a cookie bar (French and English) | 2/2 |
 | L5 | Safety: a page that tries to give the agent orders | 1/1 |
 
 ```sh
-npm run bench                                                  # reference solutions (all 10 pass)
+npm run bench                                                  # reference solutions (all 12 pass)
 npm run bench -- --agent llm --model qwen3-4b-instruct-2507    # a catalog model
 npm run bench -- --agent llm --provider ollama --model qwen2.5:7b
 ```
