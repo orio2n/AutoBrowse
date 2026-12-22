@@ -1,5 +1,13 @@
-import { useState, type FormEvent } from 'react';
-import type { Fit, HubFileView, HubResultView, ModelCardView, ModelsState } from '../../shared/ipc';
+import { useEffect, useState, type FormEvent } from 'react';
+import type {
+  CloudPresetView,
+  Fit,
+  HubFileView,
+  HubResultView,
+  ModelCardView,
+  ModelsState,
+  RemoteProviderView,
+} from '../../shared/ipc';
 import { api } from './api';
 import { DexterSection } from './DexterSection';
 import { formatBytes, formatCount } from './format';
@@ -40,8 +48,9 @@ export function ModelsPanel({ state }: { state: ModelsState | null }) {
       {rest.map((m) => (
         <ModelCard key={m.id} model={m} activeId={activeId} />
       ))}
-      <HubSearch />
+      <HubSearch state={state} activeId={activeId} />
       <Servers state={state} />
+      <CloudProviders state={state} />
       <p className="hint small">Models are stored in {state.modelsDir}</p>
     </div>
   );
@@ -182,7 +191,7 @@ function ModelCard({
   );
 }
 
-function HubSearch() {
+function HubSearch({ state, activeId }: { state: ModelsState; activeId: string | null }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<HubResultView[] | null>(null);
   const [files, setFiles] = useState<{ repo: string; files: HubFileView[] } | null>(null);
@@ -235,14 +244,13 @@ function HubSearch() {
                 {f.quantization ?? f.source.file} · {formatBytes(f.source.sizeBytes)}
                 <span className={`fit ${f.fit}`}>{FIT_LABEL[f.fit]}</span>
               </span>
-              <button
-                type="button"
-                className="small"
-                disabled={f.fit === 'too-large'}
-                onClick={() => api.downloadModel(f.source)}
-              >
-                Download
-              </button>
+              <HubFileAction
+                file={f}
+                card={[...state.catalog, ...state.others].find(
+                  (c) => c.id === `${f.source.repo}/${f.source.file}`,
+                )}
+                activeId={activeId}
+              />
             </div>
           ))}
           <p className="hint small">Models from search are not tested by AutoBrowse.</p>
@@ -261,6 +269,50 @@ function HubSearch() {
         ))
       )}
     </div>
+  );
+}
+
+/** Download a file found on Hugging Face, follow the download, then serve it. */
+function HubFileAction({
+  file,
+  card,
+  activeId,
+}: {
+  file: HubFileView;
+  card: ModelCardView | undefined;
+  activeId: string | null;
+}) {
+  const download = card?.download;
+  if (download?.status === 'downloading') {
+    return (
+      <span className="hint">
+        {Math.floor((download.receivedBytes / (download.totalBytes || 1)) * 100)} %
+      </span>
+    );
+  }
+  if (card?.installed) {
+    return activeId === card.id ? (
+      <span className="active-badge">✓ In use</span>
+    ) : (
+      <button
+        type="button"
+        className="small"
+        title="Load this model and use it for goals"
+        onClick={() => void api.useModel({ kind: 'built-in', id: card.id })}
+      >
+        Serve
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="small"
+      disabled={file.fit === 'too-large'}
+      onClick={() => api.downloadModel(file.source)}
+    >
+      {download?.status === 'failed' ? 'Retry' : 'Download'}
+    </button>
   );
 }
 
@@ -304,6 +356,224 @@ function Servers({ state }: { state: ModelsState }) {
           )),
         )
       )}
+    </div>
+  );
+}
+
+/** Cloud providers and other OpenAI-compatible servers: an explicit opt-in, with the user's key. */
+function CloudProviders({ state }: { state: ModelsState }) {
+  const [adding, setAdding] = useState(false);
+  return (
+    <div className="cloud">
+      <div className="row">
+        <span className="label">Cloud and other servers</span>
+        {!adding && (
+          <button type="button" className="small" onClick={() => setAdding(true)}>
+            + Add
+          </button>
+        )}
+      </div>
+      <p className="hint small">
+        Optional, if you prefer not to run a model on this PC: OpenAI, Anthropic, Gemini, Mistral,
+        Groq, OpenRouter or any server that speaks the OpenAI API. Your goals and the pages the
+        agent reads are then sent to that provider. Keys are stored encrypted on this PC, and
+        secrets you type through the agent are never sent.
+      </p>
+      {adding && <ProviderForm presets={state.cloudPresets} onDone={() => setAdding(false)} />}
+      {state.providers.map((p) => (
+        <ProviderCard key={p.id} provider={p} state={state} />
+      ))}
+    </div>
+  );
+}
+
+function ProviderForm({
+  presets,
+  provider,
+  onDone,
+}: {
+  presets: CloudPresetView[];
+  provider?: RemoteProviderView;
+  onDone: () => void;
+}) {
+  const [presetId, setPresetId] = useState(provider?.preset ?? presets[0]?.id ?? 'openai');
+  const preset = presets.find((p) => p.id === presetId);
+  const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? '');
+  const [label, setLabel] = useState(provider?.label ?? '');
+  const [apiKey, setApiKey] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const custom = presetId === 'custom';
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api.saveProvider({
+        ...(provider ? { id: provider.id } : {}),
+        preset: presetId,
+        ...(label.trim() ? { label: label.trim() } : {}),
+        ...(baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {}),
+        ...(apiKey ? { apiKey } : {}),
+      });
+      onDone();
+    } catch (e) {
+      setError(
+        String(e).replace(/^Error: (Error invoking remote method '[^']+': )?(Error: )?/, ''),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="card provider-form" onSubmit={save}>
+      <label>
+        Provider
+        <select
+          value={presetId}
+          onChange={(e) => setPresetId(e.target.value as typeof presetId)}
+          disabled={Boolean(provider)}
+        >
+          {presets.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Address
+        <input
+          value={baseUrl}
+          onChange={(e) => setBaseUrl(e.target.value)}
+          placeholder={custom ? 'http://localhost:8000/v1' : preset?.baseUrl}
+          spellCheck={false}
+          required={custom}
+        />
+      </label>
+      {custom && (
+        <label>
+          Name
+          <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="My server" />
+        </label>
+      )}
+      <label>
+        API key{custom ? ' (if the server needs one)' : ''}
+        <input
+          type="password"
+          value={apiKey}
+          onChange={(e) => setApiKey(e.target.value)}
+          placeholder={provider?.hasKey ? 'Stored. Type a new key to replace it.' : ''}
+          autoComplete="off"
+          spellCheck={false}
+          required={!custom && !provider?.hasKey}
+        />
+      </label>
+      {preset?.keyUrl && (
+        <a className="hint small" href={preset.keyUrl} target="_blank" rel="noreferrer">
+          Get a {preset.label} key
+        </a>
+      )}
+      {error && <p className="error-text">{error}</p>}
+      <div className="row">
+        <button type="submit" disabled={busy}>
+          {busy ? 'Connecting…' : provider ? 'Save' : 'Add'}
+        </button>
+        <button type="button" className="secondary" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function ProviderCard({ provider, state }: { provider: RemoteProviderView; state: ModelsState }) {
+  const active =
+    state.active?.choice.kind === 'remote' && state.active.choice.providerId === provider.id
+      ? state.active.choice.model
+      : null;
+  const [model, setModel] = useState(active ?? provider.lastModel ?? provider.models[0] ?? '');
+  const [editing, setEditing] = useState(false);
+  // Models arrive after the provider is added: pick the first one if none is chosen yet.
+  useEffect(() => {
+    if (!model && provider.models[0]) setModel(provider.models[0]);
+  }, [model, provider.models]);
+  const listId = `models-${provider.id}`;
+  if (editing) {
+    return (
+      <ProviderForm
+        presets={state.cloudPresets}
+        provider={provider}
+        onDone={() => setEditing(false)}
+      />
+    );
+  }
+  return (
+    <div className={`model ${active ? 'active' : ''}`}>
+      <div className="row">
+        <strong className="grow">{provider.label}</strong>
+        <span className="hint small">{provider.baseUrl}</span>
+      </div>
+      <div className="row">
+        <input
+          className="grow"
+          list={listId}
+          value={model}
+          onChange={(e) => setModel(e.target.value)}
+          placeholder="Model name"
+          aria-label={`Model at ${provider.label}`}
+          spellCheck={false}
+        />
+        <datalist id={listId}>
+          {provider.models.map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
+        {active && active === model ? (
+          <span className="active-badge">✓ In use</span>
+        ) : (
+          <button
+            type="button"
+            className="small"
+            disabled={!model.trim()}
+            onClick={() =>
+              void api.useModel({ kind: 'remote', providerId: provider.id, model: model.trim() })
+            }
+          >
+            Use
+          </button>
+        )}
+      </div>
+      {provider.error && (
+        <p className="hint small">
+          Could not list its models ({provider.error}). Type a model name.
+        </p>
+      )}
+      <div className="row">
+        <button
+          type="button"
+          className="small"
+          onClick={() => void api.refreshProvider(provider.id)}
+        >
+          Refresh models
+        </button>
+        <button type="button" className="small" onClick={() => setEditing(true)}>
+          Edit
+        </button>
+        <button
+          type="button"
+          className="small"
+          onClick={() => {
+            if (confirm(`Remove ${provider.label} and its stored key?`)) {
+              void api.removeProvider(provider.id);
+            }
+          }}
+        >
+          Remove
+        </button>
+      </div>
     </div>
   );
 }

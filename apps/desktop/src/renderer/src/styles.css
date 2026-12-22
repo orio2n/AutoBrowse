@@ -984,3 +984,23 @@ button.danger {
   color: var(--accent-text);
   border-color: var(--accent);
 }
+
+/* Cloud providers and other servers. */
+.cloud {
+  margin-top: 18px;
+}
+
+.provider-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.provider-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}

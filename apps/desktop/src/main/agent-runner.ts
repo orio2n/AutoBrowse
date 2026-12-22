@@ -69,7 +69,14 @@ export class AgentRunner {
       ...(options.startUrl ? { startUrl: options.startUrl } : {}),
       ...(options.automationId ? { automationId: options.automationId } : {}),
     });
-    this.send({ type: 'started', goal, model, sessionId: session.id });
+    const sentTo = this.models.state().active?.sentTo;
+    this.send({
+      type: 'started',
+      goal,
+      model,
+      sessionId: session.id,
+      ...(sentTo ? { sentTo } : {}),
+    });
     const record = (event: AgentEvent) => {
       if (event.type === 'decision') {
         this.sessions.updateStep(session.id, event.step, {

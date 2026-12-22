@@ -6,6 +6,7 @@ import {
   isBrowserAction,
 } from '@autobrowse/agent';
 import { normalizeUrl } from '@autobrowse/browser';
+import { CLOUD_PROVIDERS } from '@autobrowse/inference';
 import { errorMessage } from '@autobrowse/shared';
 import { ipcMain, type WebContents } from 'electron';
 import {
@@ -14,6 +15,7 @@ import {
   type ActResult,
   type ModelSourceView,
   type Rect,
+  type RemoteProviderInput,
   type RunGoalOptions,
   type SnapshotView,
 } from '../shared/ipc';
@@ -36,6 +38,9 @@ const HANDLED_CHANNELS = [
   IPC.loadModel,
   IPC.unloadModel,
   IPC.setDevice,
+  IPC.saveProvider,
+  IPC.removeProvider,
+  IPC.refreshProvider,
   IPC.searchHub,
   IPC.listHubFiles,
   IPC.dexterState,
@@ -238,6 +243,16 @@ export function registerIpc(ui: WebContents, services: Services): void {
   ipcMain.handle(IPC.setDevice, async (event, device: unknown) => {
     if (fromUi(event) && (device === 'gpu' || device === 'cpu')) await models.setDevice(device);
   });
+  ipcMain.handle(IPC.saveProvider, async (event, input: unknown) => {
+    if (!fromUi(event)) return undefined;
+    return models.saveProvider(readProviderInput(input));
+  });
+  ipcMain.handle(IPC.removeProvider, async (event, id: unknown) => {
+    if (fromUi(event) && typeof id === 'string') await models.removeProvider(id);
+  });
+  ipcMain.handle(IPC.refreshProvider, async (event, id: unknown) => {
+    if (fromUi(event) && typeof id === 'string') await models.refreshProvider(id);
+  });
   ipcMain.handle(IPC.searchHub, async (event, query: unknown) => {
     if (!fromUi(event) || typeof query !== 'string' || !query.trim()) return [];
     return models.searchHub(query.trim());
@@ -338,4 +353,28 @@ export function registerIpc(ui: WebContents, services: Services): void {
   browser.onStateChange((state) => {
     if (!ui.isDestroyed()) ui.send(IPC.browserState, state);
   });
+}
+
+/** Check a provider form sent by the UI: known preset, short strings. */
+function readProviderInput(input: unknown): RemoteProviderInput {
+  if (!input || typeof input !== 'object') throw new Error('Invalid provider');
+  const value = input as Record<string, unknown>;
+  const text = (key: string, max: number): string | undefined => {
+    const field = value[key];
+    if (field === undefined || field === null || field === '') return undefined;
+    if (typeof field !== 'string' || field.length > max) throw new Error(`Invalid ${key}`);
+    return field.trim();
+  };
+  const preset = text('preset', 40);
+  if (!preset || !CLOUD_PROVIDERS.some((p) => p.id === preset)) throw new Error('Unknown provider');
+  const result: RemoteProviderInput = { preset: preset as RemoteProviderInput['preset'] };
+  const id = text('id', 80);
+  const label = text('label', 80);
+  const baseUrl = text('baseUrl', 500);
+  const apiKey = text('apiKey', 2000);
+  if (id) result.id = id;
+  if (label) result.label = label;
+  if (baseUrl) result.baseUrl = baseUrl;
+  if (apiKey) result.apiKey = apiKey;
+  return result;
 }

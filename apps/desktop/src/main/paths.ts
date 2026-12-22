@@ -40,3 +40,8 @@ export function sessionsPath(): string {
 export function automationsPath(): string {
   return join(dataDir(), 'automations.json');
 }
+
+/** API keys of cloud providers, encrypted with the OS key store. */
+export function providerKeysPath(): string {
+  return join(dataDir(), 'provider-keys.json');
+}

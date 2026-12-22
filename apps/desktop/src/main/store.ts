@@ -17,7 +17,7 @@ import type {
 
 const MAX_SESSIONS = 300;
 
-function readJson<T>(file: string, fallback: T): T {
+export function readJson<T>(file: string, fallback: T): T {
   try {
     return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf-8')) as T) : fallback;
   } catch {
@@ -25,7 +25,7 @@ function readJson<T>(file: string, fallback: T): T {
   }
 }
 
-function writeJson(file: string, value: unknown): void {
+export function writeJson(file: string, value: unknown): void {
   mkdirSync(dirname(file), { recursive: true });
   const temporary = `${file}.tmp`;
   writeFileSync(temporary, JSON.stringify(value, null, 2));

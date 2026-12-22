@@ -9,6 +9,8 @@ let server: Server;
 let baseUrl = '';
 let received: Record<string, unknown>[] = [];
 let acceptedFormats = new Set(['json_schema', 'json_object', 'none']);
+/** Parameters the fake server refuses, like some cloud providers do. */
+let refused = new Set<string>();
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve) => {
@@ -28,6 +30,27 @@ beforeAll(async () => {
     if (req.method === 'POST' && req.url === '/v1/chat/completions') {
       const body = JSON.parse(await readBody(req)) as Record<string, unknown>;
       received.push(body);
+      const reject = (message: string) => {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: { message } }));
+      };
+      if (refused.has('temperature') && 'temperature' in body) {
+        reject("Unsupported value: 'temperature' does not support 0 with this model.");
+        return;
+      }
+      if (refused.has('max_tokens') && 'max_tokens' in body) {
+        reject("Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead.");
+        return;
+      }
+      const schemaFormat = body.response_format as { json_schema?: { strict?: boolean } };
+      if (
+        refused.has('loose-schema') &&
+        schemaFormat?.json_schema &&
+        !schemaFormat.json_schema.strict
+      ) {
+        reject('response_format: only json_schema with strict: true is supported');
+        return;
+      }
       const format = (body.response_format as { type?: string } | undefined)?.type ?? 'none';
       if (!acceptedFormats.has(format)) {
         res.statusCode = 400;
@@ -57,6 +80,7 @@ afterAll(() => new Promise((resolve) => server.close(resolve)));
 beforeEach(() => {
   received = [];
   acceptedFormats = new Set(['json_schema', 'json_object', 'none']);
+  refused = new Set();
 });
 
 const schema = { name: 'decision', schema: { type: 'object' } };
@@ -93,6 +117,40 @@ describe('OpenAICompatibleProvider', () => {
     await provider.chat({ messages: [{ role: 'user', content: 'b' }], jsonSchema: schema });
     expect(received).toHaveLength(1);
     expect(received[0]).not.toHaveProperty('response_format');
+  });
+
+  it('drops or renames parameters a server refuses, and remembers it', async () => {
+    refused = new Set(['temperature', 'max_tokens', 'loose-schema']);
+    const provider = new OpenAICompatibleProvider({ baseUrl, model: 'm' });
+    const response = await provider.chat({
+      messages: [{ role: 'user', content: 'a' }],
+      jsonSchema: schema,
+      maxTokens: 400,
+    });
+    expect(response.content).toBe('{"ok":true}');
+    const last = received.at(-1)!;
+    expect(last).not.toHaveProperty('temperature');
+    expect(last).toMatchObject({ max_completion_tokens: 400 });
+    expect(last.response_format).toMatchObject({ json_schema: { strict: true } });
+    received = [];
+    await provider.chat({ messages: [{ role: 'user', content: 'b' }], jsonSchema: schema });
+    expect(received).toHaveLength(1);
+  });
+
+  it('applies known quirks up front', async () => {
+    const provider = new OpenAICompatibleProvider({
+      baseUrl,
+      model: 'm',
+      quirks: { temperature: false, strictSchema: true, minMaxTokens: 4096 },
+    });
+    await provider.chat({
+      messages: [{ role: 'user', content: 'a' }],
+      jsonSchema: schema,
+      maxTokens: 400,
+    });
+    expect(received).toHaveLength(1);
+    expect(received[0]).not.toHaveProperty('temperature');
+    expect(received[0]).toMatchObject({ max_tokens: 4096 });
   });
 
   it('lists models', async () => {

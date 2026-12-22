@@ -1,4 +1,4 @@
-import { OpenAICompatibleProvider } from './openai-compatible';
+import { OpenAICompatibleProvider, type ProviderQuirks } from './openai-compatible';
 import type { ModelInfo } from './types';
 
 export interface ProviderPreset {
@@ -41,3 +41,67 @@ export async function detectLocalServers(
   );
   return results.filter((r): r is DetectedServer => r !== null);
 }
+
+export type CloudProviderId =
+  'openai' | 'anthropic' | 'gemini' | 'mistral' | 'groq' | 'openrouter' | 'custom';
+
+/**
+ * Providers outside this machine, all through their OpenAI-compatible endpoint. They are an
+ * explicit opt-in (principle 2): the user adds one with their own key, and the UI says that goals
+ * and page contents are sent to it.
+ */
+export interface CloudProviderPreset {
+  id: CloudProviderId;
+  label: string;
+  /** Empty for `custom`: the user types the address. */
+  baseUrl: string;
+  /** Where to create an API key. */
+  keyUrl?: string;
+  /** Offered when the provider cannot list its models. */
+  suggestedModels?: string[];
+  quirks?: ProviderQuirks;
+}
+
+export const CLOUD_PROVIDERS: readonly CloudProviderPreset[] = [
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    keyUrl: 'https://platform.openai.com/api-keys',
+  },
+  {
+    id: 'anthropic',
+    label: 'Anthropic (Claude)',
+    baseUrl: 'https://api.anthropic.com/v1',
+    keyUrl: 'https://platform.claude.com/keys/api-keys',
+    suggestedModels: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'],
+    // Its compatibility layer accepts only strict JSON schemas, rejects a temperature below 1 on
+    // recent models, and thinks by default, which takes output tokens.
+    quirks: { temperature: false, strictSchema: true, minMaxTokens: 4096 },
+  },
+  {
+    id: 'gemini',
+    label: 'Google Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    keyUrl: 'https://aistudio.google.com/apikey',
+  },
+  {
+    id: 'mistral',
+    label: 'Mistral',
+    baseUrl: 'https://api.mistral.ai/v1',
+    keyUrl: 'https://console.mistral.ai/api-keys',
+  },
+  {
+    id: 'groq',
+    label: 'Groq',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    keyUrl: 'https://console.groq.com/keys',
+  },
+  {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    keyUrl: 'https://openrouter.ai/keys',
+  },
+  { id: 'custom', label: 'Other OpenAI-compatible server', baseUrl: '' },
+];

@@ -29,7 +29,15 @@ const EXAMPLES = [
 ];
 
 type Entry =
-  | { key: string; kind: 'start'; goal: string; model: string; at: number; sessionId: string }
+  | {
+      key: string;
+      kind: 'start';
+      goal: string;
+      model: string;
+      at: number;
+      sessionId: string;
+      sentTo?: string;
+    }
   | {
       key: string;
       kind: 'step';
@@ -53,6 +61,7 @@ type Entry =
       tokens: number;
       sessionId?: string;
       goal?: string;
+      sentTo?: string;
     };
 
 function reduce(entries: Entry[], event: AgentEventView): Entry[] {
@@ -73,6 +82,7 @@ function reduce(entries: Entry[], event: AgentEventView): Entry[] {
           model: event.model,
           at: Date.now(),
           sessionId: event.sessionId,
+          ...(event.sentTo ? { sentTo: event.sentTo } : {}),
         },
       ];
     case 'thinking':
@@ -121,6 +131,7 @@ function reduce(entries: Entry[], event: AgentEventView): Entry[] {
           seconds,
           tokens: event.tokens,
           ...(start?.kind === 'start' ? { sessionId: start.sessionId, goal: start.goal } : {}),
+          ...(start?.kind === 'start' && start.sentTo ? { sentTo: start.sentTo } : {}),
         },
       ];
     }
@@ -399,7 +410,8 @@ function EntryView({ entry, onOpenAutomations }: { entry: Entry; onOpenAutomatio
           <span>{entry.message}</span>
           {entry.tokens > 0 && (
             <span className="hint small">
-              {entry.tokens.toLocaleString()} tokens, all on this PC
+              {entry.tokens.toLocaleString()} tokens,{' '}
+              {entry.sentTo ? `sent to ${entry.sentTo}` : 'all on this PC'}
             </span>
           )}
           {entry.status === 'done' && entry.sessionId && entry.goal && (

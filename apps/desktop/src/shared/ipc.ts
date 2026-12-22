@@ -1,4 +1,5 @@
 import type { Action, AgentEvent, Gate, RunStatus } from '@autobrowse/agent';
+import type { CloudProviderId } from '@autobrowse/inference';
 
 /** IPC contract between the main process and the UI renderer. */
 
@@ -20,6 +21,9 @@ export const IPC = {
   loadModel: 'models:load',
   unloadModel: 'models:unload',
   setDevice: 'models:set-device',
+  saveProvider: 'models:save-provider',
+  removeProvider: 'models:remove-provider',
+  refreshProvider: 'models:refresh-provider',
   searchHub: 'models:search-hub',
   listHubFiles: 'models:list-hub-files',
   dexterState: 'dexter:state',
@@ -116,7 +120,42 @@ export interface ModelServerView {
 }
 
 export type ActiveModelChoice =
-  { kind: 'built-in'; id: string } | { kind: 'server'; serverId: string; model: string };
+  | { kind: 'built-in'; id: string }
+  | { kind: 'server'; serverId: string; model: string }
+  | { kind: 'remote'; providerId: string; model: string };
+
+/** A cloud provider or another server the user added, with their own key. */
+export interface RemoteProviderView {
+  id: string;
+  preset: CloudProviderId;
+  label: string;
+  baseUrl: string;
+  /** An API key is stored (encrypted); its value never reaches the UI. */
+  hasKey: boolean;
+  /** Models the provider listed, or suggestions when it cannot list them. */
+  models: string[];
+  lastModel?: string;
+  /** Why the models could not be listed, if they could not. */
+  error?: string;
+  keyUrl?: string;
+}
+
+export interface RemoteProviderInput {
+  /** Set to update an existing provider. */
+  id?: string;
+  preset: CloudProviderId;
+  label?: string;
+  baseUrl?: string;
+  /** Left empty when updating keeps the stored key. */
+  apiKey?: string;
+}
+
+export interface CloudPresetView {
+  id: CloudProviderId;
+  label: string;
+  baseUrl: string;
+  keyUrl?: string;
+}
 
 export interface ActiveModelView {
   choice: ActiveModelChoice;
@@ -124,6 +163,8 @@ export interface ActiveModelView {
   /** `idle`: chosen but not loaded yet; it loads on the next goal. */
   status: 'idle' | 'loading' | 'ready' | 'error';
   detail?: string;
+  /** Who receives goals and page contents when the model is not on this PC. */
+  sentTo?: string;
 }
 
 /** Where built-in models run. */
@@ -137,6 +178,8 @@ export interface ModelsState {
   servers: ModelServerView[];
   active: ActiveModelView | null;
   device: ModelDevice;
+  providers: RemoteProviderView[];
+  cloudPresets: CloudPresetView[];
   modelsDir: string;
 }
 
@@ -237,7 +280,7 @@ export type AgentRequest =
 
 export type AgentEventView =
   | AgentEvent
-  | { type: 'started'; goal: string; model: string; sessionId: string }
+  | { type: 'started'; goal: string; model: string; sessionId: string; sentTo?: string }
   | { type: 'request'; request: AgentRequest }
   | { type: 'request-closed'; id: number };
 
@@ -264,6 +307,10 @@ export interface AutoBrowseApi {
   /** Free the memory of the loaded built-in model; it stays chosen. */
   unloadModel(): Promise<void>;
   setDevice(device: ModelDevice): Promise<void>;
+  /** Add or update a cloud provider or server; rejects with a readable error. */
+  saveProvider(input: RemoteProviderInput): Promise<RemoteProviderView>;
+  removeProvider(id: string): Promise<void>;
+  refreshProvider(id: string): Promise<void>;
   searchHub(query: string): Promise<HubResultView[]>;
   listHubFiles(repo: string): Promise<HubFileView[]>;
 

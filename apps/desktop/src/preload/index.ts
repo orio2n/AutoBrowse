@@ -35,6 +35,9 @@ const api: AutoBrowseApi = {
   loadModel: () => ipcRenderer.invoke(IPC.loadModel),
   unloadModel: () => ipcRenderer.invoke(IPC.unloadModel),
   setDevice: (device) => ipcRenderer.invoke(IPC.setDevice, device),
+  saveProvider: (input) => ipcRenderer.invoke(IPC.saveProvider, input),
+  removeProvider: (id) => ipcRenderer.invoke(IPC.removeProvider, id),
+  refreshProvider: (id) => ipcRenderer.invoke(IPC.refreshProvider, id),
   searchHub: (query) => ipcRenderer.invoke(IPC.searchHub, query),
   listHubFiles: (repo) => ipcRenderer.invoke(IPC.listHubFiles, repo),
 

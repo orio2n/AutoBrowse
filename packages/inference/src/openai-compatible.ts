@@ -12,6 +12,17 @@ export interface OpenAICompatibleOptions {
   /** Per-request timeout. Local models on CPU can be slow, so the default is generous. */
   timeoutMs?: number;
   fetch?: typeof fetch;
+  /** Known differences of a server from the OpenAI API. Others are learned from its errors. */
+  quirks?: ProviderQuirks;
+}
+
+export interface ProviderQuirks {
+  /** Send `temperature`. Some models accept only their default (recent Claude, OpenAI reasoning). */
+  temperature?: boolean;
+  /** Send `strict: true` with a JSON schema (required by Anthropic's compatibility layer). */
+  strictSchema?: boolean;
+  /** Ask for at least this many output tokens, for models that think before answering. */
+  minMaxTokens?: number;
 }
 
 /**
@@ -46,12 +57,17 @@ export class OpenAICompatibleProvider implements LlmProvider {
   readonly model: string;
   private readonly baseUrl: string;
   private structuredMode: StructuredMode = 'json_schema';
+  private sendTemperature: boolean;
+  private strictSchema: boolean;
+  private maxTokensField: 'max_tokens' | 'max_completion_tokens' = 'max_tokens';
 
   constructor(private readonly options: OpenAICompatibleOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '');
     this.model = options.model;
     this.id = options.id ?? 'openai-compatible';
     this.label = options.label ?? this.baseUrl;
+    this.sendTemperature = options.quirks?.temperature ?? true;
+    this.strictSchema = options.quirks?.strictSchema ?? false;
   }
 
   async chat(request: ChatRequest): Promise<ChatResponse> {
@@ -61,7 +77,8 @@ export class OpenAICompatibleProvider implements LlmProvider {
       : (['none'] as StructuredMode[]);
 
     let lastError: unknown;
-    for (const mode of modes) {
+    for (let i = 0; i < modes.length; i++) {
+      const mode = modes[i]!;
       try {
         const body = await this.post(
           '/chat/completions',
@@ -84,6 +101,11 @@ export class OpenAICompatibleProvider implements LlmProvider {
         return response;
       } catch (error) {
         lastError = error;
+        // A parameter this server does not take: drop or rename it, then try the same mode again.
+        if (error instanceof ProviderError && error.status === 400 && this.adapt(error, mode)) {
+          i -= 1;
+          continue;
+        }
         // Only a rejected request format is worth retrying with a weaker mode.
         const rejected =
           error instanceof ProviderError &&
@@ -102,18 +124,48 @@ export class OpenAICompatibleProvider implements LlmProvider {
     return (body.data ?? []).map((m) => ({ id: m.id }));
   }
 
+  /**
+   * Learn from a 400 error that names a parameter: returns true when the request changed and is
+   * worth sending again. Each change happens once, so this cannot loop.
+   */
+  private adapt(error: ProviderError, mode: StructuredMode): boolean {
+    const message = error.message;
+    if (this.sendTemperature && /temperature/i.test(message)) {
+      this.sendTemperature = false;
+      return true;
+    }
+    if (this.maxTokensField === 'max_tokens' && /max_completion_tokens/i.test(message)) {
+      this.maxTokensField = 'max_completion_tokens';
+      return true;
+    }
+    if (!this.strictSchema && mode === 'json_schema' && /\bstrict\b/i.test(message)) {
+      this.strictSchema = true;
+      return true;
+    }
+    return false;
+  }
+
   private buildBody(request: ChatRequest, mode: StructuredMode): Record<string, unknown> {
     const body: Record<string, unknown> = {
       model: this.model,
       messages: request.messages,
-      temperature: request.temperature ?? 0,
       stream: false,
     };
-    if (request.maxTokens !== undefined) body.max_tokens = request.maxTokens;
+    if (this.sendTemperature) body.temperature = request.temperature ?? 0;
+    if (request.maxTokens !== undefined) {
+      body[this.maxTokensField] = Math.max(
+        request.maxTokens,
+        this.options.quirks?.minMaxTokens ?? 0,
+      );
+    }
     if (request.jsonSchema && mode === 'json_schema') {
       body.response_format = {
         type: 'json_schema',
-        json_schema: { name: request.jsonSchema.name, schema: request.jsonSchema.schema },
+        json_schema: {
+          name: request.jsonSchema.name,
+          schema: request.jsonSchema.schema,
+          ...(this.strictSchema ? { strict: true } : {}),
+        },
       };
     } else if (request.jsonSchema && mode === 'json_object') {
       body.response_format = { type: 'json_object' };

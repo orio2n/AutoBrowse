@@ -11,18 +11,24 @@ import {
   automationsPath,
   dexterSettingsPath,
   modelsDir,
+  providerKeysPath,
   runtimesDir,
   sessionsPath,
   settingsPath,
 } from './paths';
 import { AutomationStore, SessionStore } from './store';
+import { EncryptedStore } from './vault';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
 // Name the app before anything reads app paths, so data lands in an "AutoBrowse" folder.
 app.setName('AutoBrowse');
 
-const models = new ModelService(modelsDir(), settingsPath());
+const models = new ModelService(
+  modelsDir(),
+  settingsPath(),
+  new EncryptedStore(providerKeysPath()),
+);
 const dexter = new DexterService(modelsDir(), runtimesDir(), dexterSettingsPath(), {
   release: (reason) => models.unload(reason),
   restore: () => models.reload(),

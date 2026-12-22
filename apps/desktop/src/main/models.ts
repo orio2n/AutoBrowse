@@ -1,9 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
+  CLOUD_PROVIDERS,
   detectLocalServers,
   OpenAICompatibleProvider,
   PROVIDER_PRESETS,
+  type CloudProviderId,
   type LlmProvider,
 } from '@autobrowse/inference';
 import { detectHardware, type HardwareInfo } from '@autobrowse/inference/hardware';
@@ -30,13 +33,40 @@ import type {
   ModelSourceView,
   ModelDevice,
   ModelsState,
+  RemoteProviderInput,
+  RemoteProviderView,
 } from '../shared/ipc';
+import type { EncryptedStore } from './vault';
 
 interface Settings {
   activeModel?: ActiveModelChoice;
   /** Where built-in models run. GPU by default; CPU leaves the graphics card free. */
   device?: ModelDevice;
+  /** Cloud providers and other servers the user added. Their keys live in the encrypted store. */
+  providers?: RemoteProviderConfig[];
 }
+
+interface RemoteProviderConfig {
+  id: string;
+  preset: CloudProviderId;
+  label: string;
+  baseUrl: string;
+  models: string[];
+  lastModel?: string;
+}
+
+/** Hosts on this machine: a server there keeps everything local. */
+function isLocalUrl(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return host === 'localhost' || host === '[::1]' || /^127\./.test(host);
+  } catch {
+    return false;
+  }
+}
+
+/** Model ids that are not chat models (embeddings, speech, images). */
+const NOT_CHAT = /embed|whisper|tts|moderation|dall-e|image|transcri|audio|realtime/i;
 
 /**
  * Models in the app: hardware, catalog, downloads, installed models, local servers, and the one
@@ -56,10 +86,13 @@ export class ModelService {
   private emitTimer: NodeJS.Timeout | undefined;
   /** The built-in model was unloaded to make room for Dexter and should come back after. */
   private released = false;
+  /** Why a provider's models could not be listed, by provider id. */
+  private providerErrors = new Map<string, string>();
 
   constructor(
     private readonly dir: string,
     private readonly settingsFile: string,
+    private readonly keys: EncryptedStore,
   ) {
     this.library = new ModelLibrary(dir);
     this.settings = this.readSettings();
@@ -186,6 +219,13 @@ export class ModelService {
       servers: this.servers,
       active: this.active,
       device: this.device(),
+      providers: (this.settings.providers ?? []).map((p) => this.providerView(p)),
+      cloudPresets: CLOUD_PROVIDERS.map((p) => ({
+        id: p.id,
+        label: p.label,
+        baseUrl: p.baseUrl,
+        ...(p.keyUrl ? { keyUrl: p.keyUrl } : {}),
+      })),
       modelsDir: this.dir,
     };
   }
@@ -231,6 +271,34 @@ export class ModelService {
     this.saveSettings();
     if (key === this.providerKey && this.provider) return;
     await this.dropProvider();
+
+    if (choice.kind === 'remote') {
+      const config = this.settings.providers?.find((p) => p.id === choice.providerId);
+      if (!config) throw new Error('This provider was removed');
+      const preset = CLOUD_PROVIDERS.find((p) => p.id === config.preset);
+      const apiKey = this.keys.get(config.id);
+      this.provider = new OpenAICompatibleProvider({
+        id: `remote:${config.id}`,
+        label: config.label,
+        baseUrl: config.baseUrl,
+        model: choice.model,
+        timeoutMs: 120_000,
+        ...(apiKey ? { apiKey } : {}),
+        ...(preset?.quirks ? { quirks: preset.quirks } : {}),
+      });
+      this.providerKey = key;
+      config.lastModel = choice.model;
+      this.saveSettings();
+      const local = isLocalUrl(config.baseUrl);
+      this.active = {
+        choice,
+        label: `${choice.model} · ${config.label}`,
+        status: 'ready',
+        ...(local ? {} : { sentTo: config.label }),
+      };
+      this.emit();
+      return;
+    }
 
     if (choice.kind === 'server') {
       const preset = PROVIDER_PRESETS.find((p) => p.id === choice.serverId);
@@ -317,6 +385,89 @@ export class ModelService {
     return this.active?.status === 'ready' ? this.provider : null;
   }
 
+  // ── cloud providers and other servers ────────────────────────────────────
+
+  /** Add or update a provider, store its key encrypted, and list its models. */
+  async saveProvider(input: RemoteProviderInput): Promise<RemoteProviderView> {
+    const preset = CLOUD_PROVIDERS.find((p) => p.id === input.preset);
+    if (!preset) throw new Error('Unknown provider');
+    const baseUrl = (preset.id === 'custom' ? input.baseUrl : input.baseUrl || preset.baseUrl)
+      ?.trim()
+      .replace(/\/+$/, '');
+    if (!baseUrl) throw new Error('Type the server address, for example http://localhost:8000/v1');
+    let url: URL;
+    try {
+      url = new URL(baseUrl);
+    } catch {
+      throw new Error(`"${baseUrl}" is not a valid address`);
+    }
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+      throw new Error('The address must start with https:// or http://');
+    }
+    if (url.protocol === 'http:' && preset.id !== 'custom') {
+      throw new Error('Cloud providers must use https://');
+    }
+
+    const providers = (this.settings.providers ??= []);
+    let config = input.id ? providers.find((p) => p.id === input.id) : undefined;
+    if (!config) {
+      config = { id: randomUUID(), preset: preset.id, label: '', baseUrl, models: [] };
+      providers.push(config);
+    }
+    config.preset = preset.id;
+    config.baseUrl = baseUrl;
+    config.label = input.label || (preset.id === 'custom' ? url.host : preset.label);
+    if (input.apiKey) this.keys.set(config.id, input.apiKey);
+    this.saveSettings();
+
+    await this.refreshProvider(config.id);
+    // A changed key or address applies to the model in use right away.
+    if (this.active?.choice.kind === 'remote' && this.active.choice.providerId === config.id) {
+      await this.dropProvider();
+      await this.use(this.active.choice);
+    }
+    return this.providerView(config);
+  }
+
+  async removeProvider(id: string): Promise<void> {
+    const providers = this.settings.providers ?? [];
+    this.settings.providers = providers.filter((p) => p.id !== id);
+    this.keys.delete(id);
+    this.providerErrors.delete(id);
+    if (this.active?.choice.kind === 'remote' && this.active.choice.providerId === id) {
+      await this.dropProvider();
+      this.active = null;
+      this.settings.activeModel = undefined;
+    }
+    this.saveSettings();
+    this.emit();
+  }
+
+  /** Ask a provider for its models; fall back to its suggestions when it cannot list them. */
+  async refreshProvider(id: string): Promise<void> {
+    const config = this.settings.providers?.find((p) => p.id === id);
+    if (!config) return;
+    const preset = CLOUD_PROVIDERS.find((p) => p.id === config.preset);
+    const apiKey = this.keys.get(id);
+    const client = new OpenAICompatibleProvider({
+      label: config.label,
+      baseUrl: config.baseUrl,
+      model: '',
+      timeoutMs: 15_000,
+      ...(apiKey ? { apiKey } : {}),
+    });
+    try {
+      const listed = (await client.listModels()).map((m) => m.id).filter((m) => !NOT_CHAT.test(m));
+      config.models = listed.sort((a, b) => a.localeCompare(b));
+      this.providerErrors.delete(id);
+    } catch (error) {
+      config.models = preset?.suggestedModels ?? config.models;
+      this.providerErrors.set(id, errorMessage(error));
+    }
+    this.saveSettings();
+    this.emit();
+  }
+
   async searchHub(query: string): Promise<HubResultView[]> {
     return searchHubModels(query);
   }
@@ -372,6 +523,22 @@ export class ModelService {
       fit: machine ? assessFit(source.sizeBytes, machine) : 'cpu',
       ...extra,
       ...(download ? { download } : {}),
+    };
+  }
+
+  private providerView(config: RemoteProviderConfig): RemoteProviderView {
+    const preset = CLOUD_PROVIDERS.find((p) => p.id === config.preset);
+    const error = this.providerErrors.get(config.id);
+    return {
+      id: config.id,
+      preset: config.preset,
+      label: config.label,
+      baseUrl: config.baseUrl,
+      hasKey: this.keys.has(config.id),
+      models: config.models,
+      ...(config.lastModel ? { lastModel: config.lastModel } : {}),
+      ...(error ? { error } : {}),
+      ...(preset?.keyUrl ? { keyUrl: preset.keyUrl } : {}),
     };
   }
 
