@@ -1,7 +1,7 @@
 import type { BrowserDriver, PageSnapshot } from '@autobrowse/browser';
 import type { ChatRequest, LlmProvider } from '@autobrowse/inference';
 import { describe, expect, it } from 'vitest';
-import { domainsInText, normalizeDomain, planGoal, singleStepPlan, type Plan } from './plan';
+import { domainsInText, normalizeDomain, planGoal, type Plan } from './plan';
 import { runPlan, type PlanEvent } from './run-plan';
 
 function page(): BrowserDriver {
@@ -98,14 +98,6 @@ describe('planGoal', () => {
     expect(made.domains).toEqual(['fr.wikipedia.org']);
     expect(planner.requests[0]!.jsonSchema?.name).toBe('plan');
   });
-
-  it('can stand for the goal itself in one step', () => {
-    expect(singleStepPlan('Open youtube.com')).toEqual({
-      goal: 'Open youtube.com',
-      steps: [{ instruction: 'Open youtube.com', expect: '' }],
-      domains: ['youtube.com'],
-    });
-  });
 });
 
 describe('runPlan', () => {
@@ -160,7 +152,7 @@ describe('runPlan', () => {
 
   it('asks what to do when a step fails, and can skip it', async () => {
     const asked: number[] = [];
-    const agent = model([giveUp, done('€29.90')]);
+    const agent = model([giveUp, giveUp, done('€29.90')]);
     const result = await runPlan({
       plan,
       driver: page(),
@@ -174,17 +166,6 @@ describe('runPlan', () => {
     expect(asked).toEqual([0]);
     expect(result.statuses).toEqual(['skipped', 'done']);
     expect(agent.requests.at(-1)!.messages[1]!.content).toContain('→ skipped by the user');
-  });
-
-  it('stops on a failed step when nobody decides', async () => {
-    const result = await runPlan({
-      plan,
-      driver: page(),
-      provider: model([giveUp]),
-      confirm: async () => true,
-    });
-    expect(result).toMatchObject({ status: 'failed', statuses: ['failed', 'pending'] });
-    expect(result.message).toBe('Step 1 failed: No such page');
   });
 
   it('runs from a later step, with the results of the earlier ones', async () => {

@@ -12,6 +12,8 @@ export interface ActionOutcome {
 export async function executeAction(
   driver: BrowserDriver,
   action: BrowserAction,
+  /** The agent uses `upload` for files: a click must not leave a system file picker open. */
+  options: { refuseFilePicker?: boolean } = {},
 ): Promise<ActionOutcome> {
   try {
     switch (action.type) {
@@ -19,17 +21,17 @@ export async function executeAction(
         await driver.navigate(action.url);
         return { ok: true, message: `Opened ${await driver.currentUrl()}` };
       case 'click':
-        await driver.click(action.ref);
-        return { ok: true, message: `Clicked [${action.ref}]` };
+        await driver.click(action.ref, options);
+        return { ok: true, message: 'Clicked' };
       case 'type':
         await driver.type(action.ref, action.text, { submit: action.submit ?? false });
         return {
           ok: true,
-          message: `Typed into [${action.ref}]${action.submit ? ' and pressed Enter' : ''}`,
+          message: `Typed${action.submit ? ' and pressed Enter' : ''}`,
         };
       case 'select':
         await driver.select(action.ref, action.value);
-        return { ok: true, message: `Selected "${action.value}" in [${action.ref}]` };
+        return { ok: true, message: `Selected "${action.value}"` };
       case 'press':
         await driver.press(action.key);
         return { ok: true, message: `Pressed ${action.key}` };

@@ -20,6 +20,13 @@ export interface Plan {
   steps: PlanStep[];
   /** Sites the plan may visit (subdomains included). Empty: no restriction. */
   domains: string[];
+  /**
+   * Written while it runs (`runLivePlan`): `steps` are run first, as they are, then the model adds
+   * the next ones from what the page shows. Otherwise `steps` is the whole plan.
+   */
+  live?: boolean;
+  /** For a live plan: what must be true at the end. Missing: the model lists it. */
+  checks?: string[];
 }
 
 export const MAX_PLAN_STEPS = 8;

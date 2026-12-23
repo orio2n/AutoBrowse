@@ -1,8 +1,10 @@
 import type { BrowserDriver } from '@autobrowse/browser';
 import { chatJson, type LlmProvider } from '@autobrowse/inference';
 import { z } from 'zod';
+import type { UserAnswer } from './asking';
 import { runGoal, type AgentEvent, type RunGoalOptions, type RunStatus } from './agent';
-import type { Plan } from './plan';
+import { runLivePlan, type PlanCheck } from './live-plan';
+import type { Plan, PlanStep } from './plan';
 import type { HistoryEntry } from './prompts';
 import { maskSecrets } from './secrets';
 
@@ -15,10 +17,15 @@ export type StepStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped';
 
 export type PlanEvent =
   | { type: 'plan-step'; index: number; status: StepStatus; message?: string }
+  /** A live plan grew by one step. */
+  | { type: 'plan-add'; index: number; step: PlanStep }
+  /** A live plan: what must be true at the end, what of it is, and the sites it may visit. */
+  | { type: 'plan-checks'; checks: PlanCheck[]; domains: string[] }
   | (Exclude<AgentEvent, { type: 'finished' }> & { planStep: number })
   | { type: 'finished'; status: RunStatus; message: string; steps: number; tokens: number };
 
-export type StepDecision = 'retry' | 'skip' | 'stop';
+/** `tell`: try again with what the user says. */
+export type StepDecision = 'retry' | 'skip' | 'stop' | { tell: string };
 
 export interface PlanRunOptions extends Omit<
   RunGoalOptions,
@@ -30,6 +37,9 @@ export interface PlanRunOptions extends Omit<
   | 'allowedDomains'
   | 'history'
   | 'note'
+  | 'secondLook'
+  | 'askWhenStuck'
+  | 'told'
 > {
   plan: Plan;
   /** Start from this step (0-based); earlier steps count as done with `earlierResults`. */
@@ -109,7 +119,10 @@ export async function verifyStep(
 }
 
 export async function runPlan(options: PlanRunOptions): Promise<PlanRunResult> {
+  if (options.plan.live) return runLivePlan(options);
   const { plan, signal } = options;
+  const told: UserAnswer[] = [];
+  const secrets = [...(options.secrets ?? []), ...(options.accounts?.secrets ?? [])];
   const total = plan.steps.length;
   const from = Math.min(Math.max(0, options.fromStep ?? 0), total);
   const statuses: StepStatus[] = plan.steps.map((_, i) => (i < from ? 'done' : 'pending'));
@@ -137,6 +150,8 @@ export async function runPlan(options: PlanRunOptions): Promise<PlanRunResult> {
       if (signal?.aborted) return finish('stopped', 'Stopped by the user');
       const run = await runGoal({
         ...options,
+        told,
+        askWhenStuck: false,
         goal: plan.goal,
         maxSteps: options.maxActionsPerStep ?? 10,
         firstActionNumber: actions + 1,
@@ -167,7 +182,7 @@ export async function runPlan(options: PlanRunOptions): Promise<PlanRunResult> {
           const check = await verifyStep(options.provider, options.driver, {
             expect: step.expect,
             result: run.message,
-            ...(options.secrets ? { secrets: options.secrets } : {}),
+            secrets,
             ...(signal ? { signal } : {}),
           }).catch(() => ({ achieved: true, reason: '', tokens: 0 }));
           tokens += check.tokens;
@@ -202,6 +217,9 @@ export async function runPlan(options: PlanRunOptions): Promise<PlanRunResult> {
         statuses[index] = 'skipped';
         emit({ type: 'plan-step', index, status: 'skipped' });
         break;
+      }
+      if (typeof decision === 'object') {
+        told.push({ question: `"${step.instruction}" did not work`, answer: decision.tell });
       }
       // Retry from a clean slate on the page as it is now.
       history = [];

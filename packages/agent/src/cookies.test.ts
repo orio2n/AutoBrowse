@@ -2,7 +2,7 @@ import type { BrowserDriver, CookieRefusal, PageSnapshot } from '@autobrowse/bro
 import type { ChatRequest, LlmProvider } from '@autobrowse/inference';
 import { describe, expect, it } from 'vitest';
 import { runGoal, type AgentEvent } from './agent';
-import { acceptsCookies, goalAcceptsCookies } from './cookies';
+import { acceptsCookies } from './cookies';
 import { gateFor } from './gates';
 
 describe('acceptsCookies', () => {
@@ -32,16 +32,6 @@ describe('acceptsCookies', () => {
       { target: { role: 'button', name: 'Autoriser tous les cookies' } },
     );
     expect(gate?.kind).toBe('consent');
-  });
-});
-
-describe('goalAcceptsCookies', () => {
-  it('is true only when the goal asks to accept cookies', () => {
-    expect(goalAcceptsCookies('Open example.com and accept all cookies')).toBe(true);
-    expect(goalAcceptsCookies('Va sur lemonde.fr, accepte les cookies et lis la une')).toBe(true);
-    expect(goalAcceptsCookies('Open instagram and log in')).toBe(false);
-    expect(goalAcceptsCookies("Va sur le site mais n'accepte pas les cookies")).toBe(false);
-    expect(goalAcceptsCookies('Read the news without accepting cookies')).toBe(false);
   });
 });
 

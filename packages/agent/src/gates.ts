@@ -8,7 +8,15 @@ import { acceptsCookies } from './cookies';
  */
 
 export type GateKind =
-  'submit' | 'download' | 'irreversible' | 'off-allowlist' | 'consent' | 'secret';
+  | 'submit'
+  | 'download'
+  | 'irreversible'
+  | 'off-allowlist'
+  | 'consent'
+  | 'secret'
+  | 'sign-in'
+  | 'upload'
+  | 'read-file';
 
 export interface Gate {
   kind: GateKind;

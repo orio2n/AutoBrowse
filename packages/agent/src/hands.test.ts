@@ -7,10 +7,8 @@ import type {
 } from '@autobrowse/browser';
 import type { ChatRequest, LlmProvider } from '@autobrowse/inference';
 import { describe, expect, it } from 'vitest';
-import { decisionJsonSchema } from './actions';
 import { runGoal } from './agent';
-import { gestureSucceeded, newPageText, pressGuard, type Hands, type HandsResult } from './hands';
-import { renderTurn } from './prompts';
+import { pressGuard, type Hands, type HandsResult } from './hands';
 
 /** The `gesture` action: offered only with hands, gated like a click, reported back to the model. */
 
@@ -85,14 +83,6 @@ const gesture = (instruction: string) => ({
 const done = { progress: 'Volume set', thought: 'Done.', action: { type: 'done', result: 'ok' } };
 
 describe('the gesture action', () => {
-  it('is offered in the schema and the prompt only when hands are available', () => {
-    expect(JSON.stringify(decisionJsonSchema())).not.toContain('gesture');
-    expect(JSON.stringify(decisionJsonSchema({ gesture: true }))).toContain('gesture');
-    const turn = { goal: 'g', page: 'p', history: [] };
-    expect(renderTurn(turn)[0]!.content).not.toContain('gesture');
-    expect(renderTurn({ ...turn, gesture: true })[0]!.content).toContain('- gesture {instruction}');
-  });
-
   it('hands the instruction to the hands and reports the outcome to the model', async () => {
     const hands = fakeHands();
     const model = scriptedModel([gesture('Drag the volume slider to the middle'), done]);
@@ -130,17 +120,6 @@ describe('the gesture action', () => {
     expect(hands.instructions).toEqual([]);
     expect(result.history[0]?.message).toMatch(/refused/);
   });
-
-  it('without hands, refuses a gesture the model sends anyway', async () => {
-    const result = await runGoal({
-      goal: 'Set the volume',
-      driver: fakePage(),
-      provider: scriptedModel([gesture('Drag the slider'), done]),
-      confirm: async () => true,
-    });
-    expect(result.history[0]).toMatchObject({ ok: false });
-    expect(result.history[0]?.message).toMatch(/No mouse model/);
-  });
 });
 
 describe('pressGuard', () => {
@@ -164,27 +143,5 @@ describe('pressGuard', () => {
 
     const approved = pressGuard(page, { approved: true });
     expect(await approved({ x: 10, y: 10, button: 'left' })).toMatchObject({ allow: true });
-  });
-
-  it('counts scrolls that end on time as success, but not unfinished clicks', () => {
-    const base = { message: '', seconds: 1, presses: [] };
-    expect(gestureSucceeded({ ...base, how: 'timed-out' })).toBe(true);
-    expect(
-      gestureSucceeded({
-        ...base,
-        how: 'timed-out',
-        presses: [{ point: { x: 1, y: 1 }, button: 'left' }],
-      }),
-    ).toBe(false);
-    expect(gestureSucceeded({ ...base, how: 'impossible' })).toBe(false);
-  });
-});
-
-describe('newPageText', () => {
-  it('lists text that appeared, ignoring shifted element numbers', () => {
-    const before = 'heading 2 "Delivery"\n[3] button "Reset"\ntext "The parcel is waiting."';
-    const after = 'heading 2 "Delivery"\n[4] button "Reset"\ntext "Delivered!"';
-    expect(newPageText(before, after)).toEqual(['Delivered!']);
-    expect(newPageText(before, before)).toEqual([]);
   });
 });

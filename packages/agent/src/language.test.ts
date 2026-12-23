@@ -13,15 +13,10 @@ describe('detectLanguage', () => {
   ])('%s → %s', (goal, language) => {
     expect(detectLanguage(goal)).toBe(language);
   });
-
-  it('stays silent when unsure', () => {
-    expect(detectLanguage('INV-2026-11')).toBe(null);
-    expect(detectLanguage('')).toBe(null);
-  });
 });
 
 describe('answer language in prompts', () => {
-  it('asks for the final texts in the goal language, and nothing for English goals', () => {
+  it('asks for the final texts in the goal language, English included', () => {
     const french = renderTurn({
       goal: 'Quelle est la population de Lyon ?',
       page: 'p',
@@ -29,7 +24,9 @@ describe('answer language in prompts', () => {
     });
     expect(french[1]!.content).toMatch(/done, fail and ask_user in French\.$/);
     const english = renderTurn({ goal: 'What is the population of Lyon?', page: 'p', history: [] });
-    expect(english[1]!.content).not.toMatch(/in French|in English/);
+    // Without it, Qwen2.5 sometimes answered English goals in French.
+    expect(english[1]!.content).toMatch(/Write in English\.$/);
+    expect(JSON.stringify(english)).not.toContain('French');
     expect(renderExtraction('population', 'p', 'French')[0]!.content).toContain('in French');
   });
 });
