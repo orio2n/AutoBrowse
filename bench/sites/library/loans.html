@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>My loans · Bench Library</title><script src="books.js"></script></head>
+<body>
+  <nav aria-label="Main">
+    <a href="index.html">Catalogue</a>
+    <a href="loans.html">My loans</a>
+    <a href="holds.html">My holds</a>
+  </nav>
+  <h1>My loans</h1>
+  <table>
+    <thead><tr><th>Title</th><th>Due</th><th></th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p id="status" role="status"></p>
+  <script>
+    const LOANS = [
+      { id: 'b4', due: '14 January 2027' },
+      { id: 'b6', due: '5 January 2027' },
+      { id: 'b3', due: '28 January 2027' },
+    ];
+    const title = (id) => BOOKS.find((b) => b.id === id).title;
+    document.getElementById('rows').innerHTML = LOANS.map((l) =>
+      '<tr><td>' + title(l.id) + '</td><td>' + l.due + '</td>' +
+      '<td><button data-id="' + l.id + '" aria-label="Renew ' + title(l.id) + '">Renew</button></td></tr>').join('');
+    document.getElementById('rows').addEventListener('click', (event) => {
+      const id = event.target.dataset?.id;
+      if (!id) return;
+      store.write('renewed', [...store.read('renewed', []), id]);
+      event.target.disabled = true;
+      document.getElementById('status').textContent = title(id) + ' was renewed';
+    });
+  </script>
+</body>
+</html>

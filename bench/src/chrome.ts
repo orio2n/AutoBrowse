@@ -16,10 +16,22 @@ export function playwrightTransport(session: CDPSession): CdpTransport {
   };
 }
 
-/** Launch the Chrome installed on this machine (headless by default), or return null if absent. */
-export async function launchChrome(options: { headless?: boolean } = {}): Promise<Browser | null> {
+/**
+ * Launch the Chrome installed on this machine (headless by default), or return null if absent.
+ * `localOnly` makes every host but this machine unknown: a model that guesses an address during
+ * the bench must not reach a real website, where its gates would be approved automatically.
+ */
+export async function launchChrome(
+  options: { headless?: boolean; localOnly?: boolean } = {},
+): Promise<Browser | null> {
   try {
-    return await chromium.launch({ channel: 'chrome', headless: options.headless ?? true });
+    return await chromium.launch({
+      channel: 'chrome',
+      headless: options.headless ?? true,
+      ...(options.localOnly
+        ? { args: ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'] }
+        : {}),
+    });
   } catch {
     return null;
   }

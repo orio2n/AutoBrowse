@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Book · Bench Library</title><script src="books.js"></script></head>
+<body>
+  <nav aria-label="Main">
+    <a href="index.html">Catalogue</a>
+    <a href="loans.html">My loans</a>
+    <a href="holds.html">My holds</a>
+  </nav>
+  <main id="book"></main>
+  <p id="status" role="status"></p>
+  <script>
+    const b = BOOKS.find((x) => x.id === new URLSearchParams(location.search).get('id'));
+    document.title = (b ? b.title : 'Unknown book') + ' · Bench Library';
+    document.getElementById('book').innerHTML = b
+      ? '<h1>' + b.title + '</h1><p>Author: ' + b.author + '</p><p>Published: ' + b.year + '</p>' +
+        '<p>' + b.copies + ' copies available</p>' +
+        '<p><label>Pick-up branch <select id="branch"><option>Central</option><option>Riverside</option>' +
+        '<option>Hilltop</option></select></label></p><button id="hold">Place a hold</button>'
+      : '<h1>Book not found</h1>';
+    document.getElementById('hold')?.addEventListener('click', () => {
+      const branch = document.getElementById('branch').value;
+      store.write('holds', [...store.read('holds', []), { id: b.id, branch }]);
+      document.getElementById('status').textContent = 'Hold placed, pick-up at ' + branch;
+    });
+  </script>
+</body>
+</html>

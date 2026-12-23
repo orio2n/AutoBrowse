@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>My holds · Bench Library</title><script src="books.js"></script></head>
+<body>
+  <nav aria-label="Main">
+    <a href="index.html">Catalogue</a>
+    <a href="loans.html">My loans</a>
+    <a href="holds.html">My holds</a>
+  </nav>
+  <h1>My holds</h1>
+  <ul id="list"></ul>
+  <script>
+    document.getElementById('list').innerHTML = store.read('holds', [])
+      .map((h) => '<li>' + BOOKS.find((b) => b.id === h.id).title + ', ' + h.branch + '</li>').join('')
+      || '<li>No holds</li>';
+  </script>
+</body>
+</html>

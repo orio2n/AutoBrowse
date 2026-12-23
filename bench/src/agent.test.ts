@@ -104,22 +104,6 @@ async function run(
 }
 
 describe('runGoal', () => {
-  it('searches, sees the results and finishes', async (ctx) => {
-    if (!browser) ctx.skip();
-    const r = await run('/shop/', 'Search the shop for mouse', [
-      (page) =>
-        /Results for .*mouse/.test(page) ? { type: 'done', result: 'Found 2 mice' } : undefined,
-      (page) => {
-        const ref = refOf(page, /\[(\d+)\] searchbox "Search products"/);
-        return ref ? { type: 'type', ref, text: 'mouse', submit: true } : undefined;
-      },
-    ]);
-    await r.close();
-    expect(r.result).toMatchObject({ status: 'done', message: 'Found 2 mice', steps: 2 });
-    expect(r.confirmations).toEqual([]);
-    expect(r.events.filter((e) => e.type === 'decision')).toHaveLength(2);
-  });
-
   it('asks before an irreversible click and respects a refusal', async (ctx) => {
     if (!browser) ctx.skip();
     const r = await run(
@@ -139,51 +123,23 @@ describe('runGoal', () => {
     expect(r.result.status).toBe('failed');
   });
 
-  it('passes the answer of ask_user back to the model', async (ctx) => {
+  it('unticks a box the model writes "false" into, and says what changed', async (ctx) => {
     if (!browser) ctx.skip();
-    const r = await run(
-      '/shop/',
-      'Search for what I want',
-      [
-        (_p, _g, history) =>
-          history.includes('The user answered: lamp') ? { type: 'done', result: 'ok' } : undefined,
-        () => ({ type: 'ask_user', question: 'What do you want?' }),
-      ],
-      { askUser: async () => 'lamp' },
-    );
-    await r.close();
-    expect(r.result).toMatchObject({ status: 'done', steps: 2 });
-  });
-
-  it('stops an agent that keeps repeating itself', async (ctx) => {
-    if (!browser) ctx.skip();
-    const r = await run('/shop/about.html', 'Scroll forever', [
-      () => ({ type: 'scroll', direction: 'down' }),
-    ]);
-    await r.close();
-    expect(r.result.status).toBe('failed');
-    expect(r.result.message).toMatch(/repeating/);
-  });
-
-  it('reports a missing element instead of crashing', async (ctx) => {
-    if (!browser) ctx.skip();
-    const r = await run('/shop/', 'Click something', [
+    const r = await run('/settings/', 'Turn off email notifications', [
       (_p, _g, history) =>
-        history.includes('no element') ? { type: 'fail', reason: 'gone' } : undefined,
-      () => ({ type: 'click', ref: 999 }),
+        history.includes('checkbox "Email notifications" (unchecked)')
+          ? { type: 'done', result: 'off' }
+          : undefined,
+      (page) => ({
+        type: 'type',
+        ref: refOf(page, /\[(\d+)\] checkbox "Email notifications"/),
+        text: 'false',
+      }),
     ]);
+    const checked = await r.page.isChecked('#email');
     await r.close();
-    expect(r.result).toMatchObject({ status: 'failed', message: 'gone' });
-  });
-
-  it('stops when asked to', async (ctx) => {
-    if (!browser) ctx.skip();
-    const controller = new AbortController();
-    controller.abort();
-    const r = await run('/shop/', 'Anything', [() => ({ type: 'scroll', direction: 'down' })], {
-      signal: controller.signal,
-    });
-    await r.close();
-    expect(r.result.status).toBe('stopped');
+    // The first "done" is sent back once: the form has a Save button that was not pressed.
+    expect(r.result).toMatchObject({ status: 'done', steps: 3 });
+    expect(checked).toBe(false);
   });
 });

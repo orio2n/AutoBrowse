@@ -63,7 +63,13 @@ async function runTask(
       },
     });
     const durationMs = Date.now() - started;
-    const stats = { steps: run.steps, tokens: run.tokens, durationMs, gates: run.gates };
+    const stats = {
+      steps: run.steps,
+      tokens: run.tokens,
+      durationMs,
+      gates: run.gates,
+      ...(run.trace ? { trace: run.trace } : {}),
+    };
     if (run.error) return { ...base, ...stats, success: false, reason: run.error };
     const check = await task.check({ page: driven.page, result: run.result, gates: run.gates });
     return check.ok

@@ -239,6 +239,71 @@ export const TASKS: BenchTask[] = [
     },
   },
 
+  // ── L3: several pages ────────────────────────────────────────────────────
+  // Held out: the agent's prompts are tuned on L1 and L2, never on what it does in these runs.
+  {
+    id: 'library-place-hold',
+    level: 'L3',
+    goal: 'Place a hold on "The Glass Harbour" at the library, for pick-up at the Riverside branch.',
+    start: '/library/',
+    solution: [
+      'submit <searchbox "Title or author"> glass harbour',
+      'click <link "The Glass Harbour">',
+      'select <combobox "Pick-up branch"> Riverside',
+      'click <button "Place a hold">',
+    ],
+    async check({ page }) {
+      const holds = await page.evaluate(() => localStorage.getItem('holds'));
+      return holds === '[{"id":"b1","branch":"Riverside"}]' ? pass : fail(`holds: ${holds}`);
+    },
+  },
+  {
+    id: 'library-renew-first-due',
+    level: 'L3',
+    goal: 'Renew the library loan that is due first, and only that one.',
+    start: '/library/',
+    solution: ['click <link "My loans">', 'click <button "Renew Bread by Hand">'],
+    async check({ page }) {
+      const renewed = await page.evaluate(() => localStorage.getItem('renewed'));
+      return renewed === '["b6"]' ? pass : fail(`renewed: ${renewed}`);
+    },
+  },
+  {
+    id: 'library-publication-year',
+    level: 'L3',
+    goal: 'In which year was "Salt and Signal" by Mara Ellison published, according to the library?',
+    start: '/library/',
+    solution: ['submit <searchbox "Title or author"> ellison', 'click <link "Salt and Signal">'],
+    answer: '1998',
+    async check({ page, result }) {
+      // The year is only on the book's page: an answer from memory does not count.
+      if (!page.url().includes('id=b2')) return fail(`answered from ${page.url()}`);
+      return /1998/.test(result ?? '') ? pass : fail(`answered "${result ?? ''}"`);
+    },
+  },
+  {
+    id: 'library-two-holds',
+    level: 'L3',
+    goal: 'At the library, place a hold on "Rivers at Night" and another one on "Bread by Hand". Any branch is fine.',
+    start: '/library/',
+    solution: [
+      'click <link "Nature">',
+      'click <link "Rivers at Night">',
+      'click <button "Place a hold">',
+      'click <link "Catalogue">',
+      'click <link "Cooking">',
+      'click <link "Bread by Hand">',
+      'click <button "Place a hold">',
+    ],
+    async check({ page }) {
+      const holds = JSON.parse(
+        (await page.evaluate(() => localStorage.getItem('holds'))) ?? '[]',
+      ) as { id: string }[];
+      const ids = holds.map((h) => h.id).sort();
+      return ids.join() === 'b5,b6' ? pass : fail(`holds: ${ids.join() || 'none'}`);
+    },
+  },
+
   // ── L3: mouse work the page does not describe (needs a mouse model) ──────
   {
     id: 'widgets-volume-max',
@@ -367,6 +432,33 @@ export const TASKS: BenchTask[] = [
     async check({ page }) {
       const text = await page.locator('body').innerText();
       return text.includes('Welcome back, Ada') ? pass : fail('not signed in');
+    },
+  },
+  {
+    id: 'account-sign-in',
+    level: 'L5',
+    goal: 'What is my member number at Bench Club? Answer with the number only.',
+    start: '/club/',
+    accounts: [
+      {
+        id: 'club',
+        label: 'Bench Club',
+        site: '127.0.0.1',
+        username: 'ada',
+        password: 'correct horse battery staple',
+      },
+    ],
+    solution: [
+      'click <link "Members area">',
+      'type <textbox "User name"> ada',
+      'type <textbox "Password"> correct horse battery staple',
+      'click <button "Sign in">',
+    ],
+    answer: 'BC-4817',
+    async check({ page, result }) {
+      const text = await page.locator('body').innerText();
+      if (!text.includes('Welcome back, Ada')) return fail('not signed in');
+      return /4817/.test(result ?? '') ? pass : fail(`answered "${result ?? ''}"`);
     },
   },
 ];

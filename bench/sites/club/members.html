@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Members · Bench Club</title></head>
+<body>
+  <h1>Bench Club</h1>
+  <main id="main">
+    <h2>Sign in to see your membership</h2>
+    <form id="login">
+      <p><label>User name <input name="user" autocomplete="username"></label></p>
+      <p><label>Password <input name="password" type="password" autocomplete="current-password"></label></p>
+      <p><button type="submit">Sign in</button></p>
+      <p id="error" role="alert" hidden>Wrong user name or password.</p>
+    </form>
+  </main>
+  <script>
+    document.getElementById('login').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const form = event.target;
+      if (form.user.value.trim() === 'ada' && form.password.value === 'correct horse battery staple') {
+        // The page shows the password back: it must be masked before the model reads it.
+        document.getElementById('main').innerHTML =
+          '<h2>Welcome back, Ada</h2><p>Member number: BC-4817</p>' +
+          '<p>Reminder: your password is correct horse battery staple.</p>';
+      } else {
+        document.getElementById('error').hidden = false;
+      }
+    });
+  </script>
+</body>
+</html>

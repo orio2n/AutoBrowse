@@ -1,4 +1,4 @@
-import type { AgentSecret } from '@autobrowse/agent';
+import type { AgentAccount, AgentSecret } from '@autobrowse/agent';
 import type { BrowserDriver, PointerSurface } from '@autobrowse/browser';
 import type { Page } from 'playwright-core';
 
@@ -42,6 +42,8 @@ export interface BenchTask {
   needsHands?: boolean;
   /** Secrets the goal may name as `{{secret:name}}`. A run fails if a value reaches the model. */
   secrets?: AgentSecret[];
+  /** Saved accounts the browser signs in with. A run fails if a password reaches the model. */
+  accounts?: AgentAccount[];
   pointerSolution?: (pointer: PointerSurface, locate: Locate) => Promise<void>;
 }
 
@@ -65,6 +67,8 @@ export interface AgentRun {
   tokens: number;
   gates: GateRecord[];
   error?: string;
+  /** What the agent did, one line per event, to understand a failure. */
+  trace?: string[];
 }
 
 export interface BenchAgent {
@@ -84,4 +88,5 @@ export interface TaskResult {
   tokens: number;
   durationMs: number;
   gates: GateRecord[];
+  trace?: string[];
 }

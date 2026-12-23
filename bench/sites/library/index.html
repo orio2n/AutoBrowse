@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Catalogue · Bench Library</title><script src="books.js"></script></head>
+<body>
+  <nav aria-label="Main">
+    <a href="index.html">Catalogue</a>
+    <a href="loans.html">My loans</a>
+    <a href="holds.html">My holds</a>
+  </nav>
+  <h1>Bench Library</h1>
+  <form role="search">
+    <input type="search" name="q" aria-label="Title or author" placeholder="Title or author">
+    <button type="submit">Search</button>
+  </form>
+  <h2 id="heading">Shelves</h2>
+  <ul id="list"></ul>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const q = (params.get('q') || '').toLowerCase().trim();
+    const shelf = params.get('shelf');
+    const list = document.getElementById('list');
+    if (!q && !shelf) {
+      list.innerHTML = [...new Set(BOOKS.map((b) => b.shelf))]
+        .map((s) => '<li><a href="?shelf=' + s + '">' + s + '</a></li>').join('');
+    } else {
+      const found = BOOKS.filter((b) => (!shelf || b.shelf === shelf) &&
+        (!q || (b.title + ' ' + b.author).toLowerCase().includes(q)));
+      document.getElementById('heading').textContent = shelf || found.length + ' results';
+      list.innerHTML = found.map((b) =>
+        '<li><a href="book.html?id=' + b.id + '">' + b.title + '</a> by ' + b.author + '</li>').join('')
+        || '<li>Nothing found</li>';
+    }
+  </script>
+</body>
+</html>

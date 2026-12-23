@@ -1,6 +1,6 @@
 /**
  * Run the bench:
- *   npm run bench -- [--level L1] [--task id] [--headed]                  reference solutions
+ *   npm run bench -- [--level L1,L2] [--task id,id] [--headed]                  reference solutions
  *   npm run bench -- --agent llm --model qwen3-4b-instruct-2507           built-in runtime
  *   npm run bench -- --agent llm --model path/to/model.gguf
  *   npm run bench -- --agent llm --provider ollama --model qwen2.5:7b      local server
@@ -8,6 +8,7 @@
  *   npm run bench -- --agent llm --model <gguf> --cookies leave           banners left to the model
  *   npm run bench -- --agent llm --model <gguf> --repeat 5                 success rate over 5 runs
  *   npm run bench -- --agent llm --model <gguf> --plan                     plan first, then step by step
+ *   npm run bench -- --agent llm --model <gguf> --live-plan                plan written while it runs
  * Tasks that need a mouse model (L3 widgets) run only with --dexter, or with the scripted agent.
  * Results are printed and saved to bench/results/ (git-ignored).
  */
@@ -36,6 +37,7 @@ const { values } = parseArgs({
     cookies: { type: 'string', default: 'refuse' },
     repeat: { type: 'string', default: '1' },
     plan: { type: 'boolean', default: false },
+    'live-plan': { type: 'boolean', default: false },
     temperature: { type: 'string' },
   },
 });
@@ -74,6 +76,7 @@ async function createAgent(): Promise<BenchAgent> {
   const agentOptions = {
     cookieBanners,
     plan: values.plan,
+    live: values['live-plan'],
     ...(temperature ? { temperature } : {}),
   } as const;
   if (values.agent !== 'llm') throw new Error(`Unknown agent "${values.agent}" (scripted or llm)`);
@@ -112,8 +115,8 @@ try {
 const withHands = values.agent === 'scripted' || dexter !== null;
 const tasks = TASKS.filter(
   (t) =>
-    (!values.level || t.level === values.level) &&
-    (!values.task || t.id === values.task) &&
+    (!values.level || values.level.split(',').includes(t.level)) &&
+    (!values.task || values.task.split(',').includes(t.id)) &&
     (withHands || !t.needsHands),
 );
 if (tasks.length === 0) {
@@ -121,7 +124,7 @@ if (tasks.length === 0) {
   process.exit(2);
 }
 
-const browser = await launchChrome({ headless: !values.headed });
+const browser = await launchChrome({ headless: !values.headed, localOnly: true });
 if (!browser) {
   console.error('Chrome was not found. Install Google Chrome to run the bench.');
   process.exit(2);
