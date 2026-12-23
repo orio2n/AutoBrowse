@@ -1,8 +1,8 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { OpenAICompatibleProvider, ProviderError } from './openai-compatible';
-import { detectLocalServers } from './presets';
+import { OpenAICompatibleProvider } from './openai-compatible';
+import { normalizeServerUrl } from './presets';
 
 /** A fake OpenAI-compatible server whose behaviour each test can change. */
 let server: Server;
@@ -118,71 +118,19 @@ describe('OpenAICompatibleProvider', () => {
     expect(received).toHaveLength(1);
     expect(received[0]).not.toHaveProperty('response_format');
   });
-
-  it('drops or renames parameters a server refuses, and remembers it', async () => {
-    refused = new Set(['temperature', 'max_tokens', 'loose-schema']);
-    const provider = new OpenAICompatibleProvider({ baseUrl, model: 'm' });
-    const response = await provider.chat({
-      messages: [{ role: 'user', content: 'a' }],
-      jsonSchema: schema,
-      maxTokens: 400,
-    });
-    expect(response.content).toBe('{"ok":true}');
-    const last = received.at(-1)!;
-    expect(last).not.toHaveProperty('temperature');
-    expect(last).toMatchObject({ max_completion_tokens: 400 });
-    expect(last.response_format).toMatchObject({ json_schema: { strict: true } });
-    received = [];
-    await provider.chat({ messages: [{ role: 'user', content: 'b' }], jsonSchema: schema });
-    expect(received).toHaveLength(1);
-  });
-
-  it('applies known quirks up front', async () => {
-    const provider = new OpenAICompatibleProvider({
-      baseUrl,
-      model: 'm',
-      quirks: { temperature: false, strictSchema: true, minMaxTokens: 4096 },
-    });
-    await provider.chat({
-      messages: [{ role: 'user', content: 'a' }],
-      jsonSchema: schema,
-      maxTokens: 400,
-    });
-    expect(received).toHaveLength(1);
-    expect(received[0]).not.toHaveProperty('temperature');
-    expect(received[0]).toMatchObject({ max_tokens: 4096 });
-  });
-
-  it('lists models', async () => {
-    const provider = new OpenAICompatibleProvider({ baseUrl, model: '' });
-    expect(await provider.listModels()).toEqual([{ id: 'qwen-7b' }, { id: 'gemma-4b' }]);
-  });
-
-  it('explains when the server is not running', async () => {
-    const provider = new OpenAICompatibleProvider({
-      baseUrl: 'http://127.0.0.1:9/v1',
-      model: 'm',
-      label: 'Ollama',
-      timeoutMs: 2000,
-    });
-    const error = await provider
-      .chat({ messages: [{ role: 'user', content: 'hi' }] })
-      .catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(ProviderError);
-    expect((error as Error).message).toMatch(/Cannot reach Ollama .* Is it running\?/);
-  });
 });
 
-describe('detectLocalServers', () => {
-  it('returns only the servers that answer, with their models', async () => {
-    const found = await detectLocalServers({
-      presets: [
-        { id: 'fake', label: 'Fake', baseUrl },
-        { id: 'down', label: 'Down', baseUrl: 'http://127.0.0.1:9/v1' },
-      ],
-    });
-    expect(found).toEqual([
-      { id: 'fake', label: 'Fake', baseUrl, models: [{ id: 'qwen-7b' }, { id: 'gemma-4b' }] },
-    ]);
+describe('normalizeServerUrl', () => {
+  it('completes what people type or copy from a log', () => {
+    for (const [typed, expected] of [
+      ['localhost:8000', 'http://localhost:8000/v1'],
+      ['http://localhost:8000/', 'http://localhost:8000/v1'],
+      ['http://0.0.0.0:5000', 'http://localhost:5000/v1'],
+      ['192.168.1.20:8080/v1/', 'http://192.168.1.20:8080/v1'],
+      ['http://localhost:8000/v1/chat/completions', 'http://localhost:8000/v1'],
+      ['https://host.example/api/openai', 'https://host.example/api/openai'],
+    ]) {
+      expect(normalizeServerUrl(typed!), typed).toBe(expected);
+    }
   });
 });

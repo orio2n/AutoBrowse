@@ -42,6 +42,25 @@ export async function detectLocalServers(
   return results.filter((r): r is DetectedServer => r !== null);
 }
 
+/** "localhost:8000" → "http://localhost:8000/v1": what people copy from a server's log. */
+export function normalizeServerUrl(input: string): string {
+  const typed = input.trim();
+  if (!typed) throw new Error('Type the server address, for example http://localhost:8000/v1');
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `http://${typed}`);
+  } catch {
+    throw new Error(`"${typed}" is not a valid address`);
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new Error('The address must start with https:// or http://');
+  }
+  // 0.0.0.0 is where a server listens, not an address to call.
+  if (url.hostname === '0.0.0.0') url.hostname = 'localhost';
+  const path = url.pathname.replace(/\/+$/, '').replace(/\/(chat\/completions|models)$/, '');
+  return `${url.origin}${path || '/v1'}`;
+}
+
 export type CloudProviderId =
   'openai' | 'anthropic' | 'gemini' | 'mistral' | 'groq' | 'openrouter' | 'custom';
 
