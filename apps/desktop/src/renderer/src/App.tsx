@@ -1,9 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import type { BrowserState, ModelsState } from '../../shared/ipc';
+import type { AccountView, BrowserState, ModelsState } from '../../shared/ipc';
+import { AccountsView } from './AccountsView';
 import { AgentPanel } from './AgentPanel';
 import { api } from './api';
 import { AutomationsView } from './AutomationsView';
+import { ConnectorsView } from './ConnectorsView';
 import { CommandsPanel } from './CommandsPanel';
+import { readable } from './errors';
 import { ModelsPanel } from './ModelsPanel';
 import { Nav, SECTIONS, type Section } from './Nav';
 import { SessionsView } from './SessionsView';
@@ -25,6 +28,12 @@ export function App() {
   });
   const [address, setAddress] = useState('');
   const [pageVersion, setPageVersion] = useState(0);
+  /** A goal started from another section, for the user to finish typing. */
+  const [goalDraft, setGoalDraft] = useState<{ text: string } | null>(null);
+  /** A sign-in started from Accounts: in progress, or how it ended. */
+  const [signIn, setSignIn] = useState<{ tone: 'busy' | 'ok' | 'error'; text: string } | null>(
+    null,
+  );
   const viewport = useRef<HTMLDivElement>(null);
   useTheme();
 
@@ -72,7 +81,10 @@ export function App() {
   useEffect(
     () =>
       api.onAgentEvent((event) => {
-        if (event.type === 'started') setRunning(true);
+        if (event.type === 'started') {
+          setRunning(true);
+          setSignIn(null);
+        }
         if (event.type === 'finished') setRunning(false);
         // A run (often a scheduled one) waits for the user: show where to answer.
         if (event.type === 'request') {
@@ -83,7 +95,7 @@ export function App() {
     [],
   );
 
-  // Ctrl+1…5 switch sections, like tabs in a browser.
+  // Ctrl+1…7 switch sections, like tabs in a browser.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -113,6 +125,18 @@ export function App() {
   const runGoal = (goal: string, startUrl?: string) => {
     showBrowser();
     void api.runGoal(goal, startUrl ? { startUrl } : {});
+  };
+
+  /** Show the browser while it signs in: a code or a CAPTCHA is for the user to complete there. */
+  const signInNow = async (account: AccountView) => {
+    showBrowser();
+    setSignIn({ tone: 'busy', text: `Signing in to ${account.label}…` });
+    try {
+      const result = await api.signInAccount(account.id);
+      setSignIn({ tone: result.ok ? 'ok' : 'error', text: result.message });
+    } catch (e) {
+      setSignIn({ tone: 'error', text: readable(e) });
+    }
   };
 
   const ready = models?.active?.status === 'ready' || models?.active?.status === 'idle';
@@ -154,7 +178,10 @@ export function App() {
               models={models}
               onOpenModels={() => setSection('models')}
               onOpenAutomations={() => setSection('automations')}
+              onOpenAccounts={() => setSection('accounts')}
               onOpenSettings={() => setSection('settings')}
+              onOpenConnectors={() => setSection('connectors')}
+              draft={goalDraft}
             />
           </div>
           <div className="tab-body" hidden={tab !== 'console'}>
@@ -192,6 +219,16 @@ export function App() {
               spellCheck={false}
             />
           </form>
+          {signIn && (
+            <div className={`browser-notice ${signIn.tone}`} role="status">
+              <span className="grow">{signIn.text}</span>
+              {signIn.tone !== 'busy' && (
+                <button type="button" className="secondary" onClick={() => setSignIn(null)}>
+                  Close
+                </button>
+              )}
+            </div>
+          )}
           <div className="viewport" ref={viewport}>
             <p className="hint">The page opens here.</p>
           </div>
@@ -199,7 +236,7 @@ export function App() {
       </div>
 
       <div className="section scroll" hidden={section !== 'models'}>
-        <div className="page">
+        <div className="page wide">
           <header className="section-header">
             <h2>Models</h2>
           </header>
@@ -213,6 +250,19 @@ export function App() {
 
       <div className="section scroll" hidden={section !== 'automations'}>
         <AutomationsView onRun={showBrowser} ready={ready} />
+      </div>
+
+      <div className="section scroll" hidden={section !== 'accounts'}>
+        <AccountsView onSignIn={(account) => void signInNow(account)} />
+      </div>
+
+      <div className="section scroll" hidden={section !== 'connectors'}>
+        <ConnectorsView
+          onUse={(text) => {
+            setGoalDraft({ text });
+            showBrowser();
+          }}
+        />
       </div>
 
       <div className="section scroll" hidden={section !== 'settings'}>

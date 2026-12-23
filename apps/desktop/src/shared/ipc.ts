@@ -1,8 +1,11 @@
 import type {
+  AccountSignInStatus,
   Action,
   AgentEvent,
   Gate,
   Plan,
+  PlanCheck,
+  Recording,
   RunStatus,
   StepDecision,
   StepStatus,
@@ -30,6 +33,7 @@ export const IPC = {
   loadModel: 'models:load',
   unloadModel: 'models:unload',
   setDevice: 'models:set-device',
+  probeServer: 'models:probe-server',
   saveProvider: 'models:save-provider',
   removeProvider: 'models:remove-provider',
   refreshProvider: 'models:refresh-provider',
@@ -50,6 +54,10 @@ export const IPC = {
   automationsDelete: 'automations:delete',
   automationsRun: 'automations:run',
   automationsStop: 'automations:stop',
+  automationsTable: 'automations:table',
+  automationsAnswer: 'automations:answer',
+  automationsExport: 'automations:export',
+  parseTable: 'tables:parse',
   automationsChanged: 'automations:changed',
   preferencesGet: 'preferences:get',
   preferencesSet: 'preferences:set',
@@ -59,6 +67,16 @@ export const IPC = {
   secretsSave: 'secrets:save',
   secretsDelete: 'secrets:delete',
   secretsChanged: 'secrets:changed',
+  accountsList: 'accounts:list',
+  accountsSave: 'accounts:save',
+  accountsDelete: 'accounts:delete',
+  accountsSignIn: 'accounts:sign-in',
+  accountsChanged: 'accounts:changed',
+  connectorsList: 'connectors:list',
+  connectorsAddFolder: 'connectors:add-folder',
+  connectorsUpdate: 'connectors:update',
+  connectorsDelete: 'connectors:delete',
+  connectorsChanged: 'connectors:changed',
   runGoal: 'agent:run',
   planGoal: 'agent:plan',
   pauseGoal: 'agent:pause',
@@ -66,6 +84,20 @@ export const IPC = {
   answerAgent: 'agent:answer',
   agentEvent: 'agent:event',
 } as const;
+
+/** Something the agent may use besides web pages. */
+export interface ConnectorView {
+  id: string;
+  kind: 'folder';
+  name: string;
+  path: string;
+  /** Off: kept in the list, but the agent does not see it. */
+  enabled: boolean;
+  /** False when the folder can no longer be opened. */
+  available: boolean;
+  files: number;
+  images: number;
+}
 
 export interface BrowserState {
   url: string;
@@ -156,6 +188,8 @@ export interface RemoteProviderView {
   /** Models the provider listed, or suggestions when it cannot list them. */
   models: string[];
   lastModel?: string;
+  /** The server is on this PC: nothing is sent elsewhere. */
+  local: boolean;
   /** Why the models could not be listed, if they could not. */
   error?: string;
   keyUrl?: string;
@@ -169,6 +203,13 @@ export interface RemoteProviderInput {
   baseUrl?: string;
   /** Left empty when updating keeps the stored key. */
   apiKey?: string;
+}
+
+/** What a server answered when the user tested its address. */
+export interface ServerProbeView {
+  /** The address as AutoBrowse will use it, with http:// and /v1 added when missing. */
+  baseUrl: string;
+  models: string[];
 }
 
 export interface CloudPresetView {
@@ -197,6 +238,8 @@ export interface ModelsState {
   /** Installed models that are not in the catalog (downloaded from a search). */
   others: ModelCardView[];
   servers: ModelServerView[];
+  /** Local apps AutoBrowse looks for by itself, running or not. */
+  knownServers: { id: string; label: string; baseUrl: string }[];
   active: ActiveModelView | null;
   device: ModelDevice;
   providers: RemoteProviderView[];
@@ -242,6 +285,40 @@ export interface SecretInput {
   site?: string;
   /** Required for a new secret; left empty to keep the stored value. */
   value?: string;
+}
+
+/** A saved account as the UI sees it: never its password. */
+export interface AccountView {
+  id: string;
+  label: string;
+  /** The only site the login and password may be typed on (subdomains included). */
+  site: string;
+  username: string;
+  /** The sign-in page, for a site whose home page does not show the form. */
+  loginUrl?: string;
+  /** Ask before each sign-in instead of signing in automatically. */
+  askFirst: boolean;
+  createdAt: string;
+  updatedAt: string;
+  lastSignIn?: { at: string; status: AccountSignInStatus };
+}
+
+export interface AccountInput {
+  /** Set to update an existing account. */
+  id?: string;
+  label?: string;
+  site: string;
+  username: string;
+  /** Required for a new account; left empty to keep the stored one. */
+  password?: string;
+  loginUrl?: string;
+  askFirst?: boolean;
+}
+
+/** How a sign-in started from the Accounts section ended. */
+export interface AccountSignInView {
+  ok: boolean;
+  message: string;
 }
 
 export interface AppInfo {
@@ -315,10 +392,18 @@ export interface SessionView {
   steps: SessionStepView[];
   tokens: number;
   /** The plan the run followed, with how each step ended. */
-  plan?: { steps: SessionPlanStepView[]; domains: string[] };
+  plan?: {
+    steps: SessionPlanStepView[];
+    domains: string[];
+    /** Written while it ran, towards `checks`. */
+    live?: boolean;
+    checks?: PlanCheck[];
+  };
+  /** What it did, in a form that can be replayed without the model. */
+  recording?: Recording;
 }
 
-export type SessionSummaryView = Omit<SessionView, 'steps' | 'plan'> & {
+export type SessionSummaryView = Omit<SessionView, 'steps' | 'plan' | 'recording'> & {
   stepCount: number;
   planSteps?: number;
 };
@@ -343,16 +428,54 @@ export type Schedule =
 
 export type Trigger = { kind: 'manual' } | { kind: 'schedule'; schedule: Schedule };
 
-/** One block of a workflow. `{{previous}}` in a goal or message is the previous run's result. */
+// ── tables: one run per row of a CSV file ───────────────────────────────────
+
+/** A CSV file as read. Cells are text. */
+export interface TableData {
+  fileName: string;
+  columns: string[];
+  delimiter: string;
+  rows: string[][];
+}
+
+export interface TableRowView {
+  values: string[];
+  /** Missing until the row has run. */
+  status?: WorkflowRunView['status'];
+  result?: string;
+  at?: string;
+}
+
+export interface TableView extends Omit<TableData, 'rows'> {
+  rows: TableRowView[];
+}
+
+/** A recording the user may accept: a run to repeat, or a correction after a site changed. */
+export interface RecordingProposal {
+  nodeId: string;
+  recording: Recording;
+  /** What was corrected; empty when it is a first recording. */
+  changes: string[];
+}
+
+/**
+ * One block of a workflow. `{{previous}}` in a goal or message is the previous run's result, and
+ * `{{column}}` the value of that column when the automation runs for each row of a table.
+ */
 export type WorkflowNode =
   | {
       id: string;
       kind: 'run';
       goal: string;
       startUrl?: string;
-      /** saved: replay `plan`; plan: plan the goal on each run; direct: no plan. */
-      mode: 'saved' | 'plan' | 'direct';
+      /**
+       * replay: do again what `recording` holds, without the model (the first run, with the
+       * model, makes the recording); saved: follow `plan` with the model; plan: plan the goal on
+       * each run; direct: no plan.
+       */
+      mode: 'replay' | 'saved' | 'plan' | 'direct';
       plan?: AutomationPlan;
+      recording?: Recording;
       /** What to do when this run does not succeed. */
       onFailure: 'stop' | 'continue';
     }
@@ -375,6 +498,8 @@ export interface AutomationInput {
   enabled: boolean;
   /** Run once when the app opens if AutoBrowse was closed at the planned time (within 12 h). */
   catchUp: boolean;
+  /** Run for each of these rows. Null removes the table; missing keeps the one there is. */
+  table?: TableData | null;
 }
 
 export interface WorkflowRunView {
@@ -385,7 +510,7 @@ export interface WorkflowRunView {
   sessionIds: string[];
 }
 
-export interface AutomationView extends AutomationInput {
+export interface AutomationView extends Omit<AutomationInput, 'table'> {
   id: string;
   createdAt: string;
   updatedAt: string;
@@ -401,6 +526,14 @@ export interface AutomationView extends AutomationInput {
   runningNode?: number;
   /** Waiting for another run to end. Not stored. */
   queued?: boolean;
+  /** While it runs for a table: the row (0-based) in progress. Not stored. */
+  runningRow?: number;
+  /** The table it runs for; its rows are read with `automationTable`. */
+  table?: { fileName: string; columns: string[]; total: number; done: number; failed: number };
+  /** Waiting for the user to accept or decline it. */
+  proposal?: RecordingProposal;
+  /** Blocks whose first recording the user declined: not proposed again. */
+  declined?: string[];
 }
 
 export interface RunGoalOptions {
@@ -412,22 +545,36 @@ export interface RunGoalOptions {
   fromStep?: number;
   /** With `fromStep`: what the earlier steps found, for the later ones. */
   earlierResults?: (string | null)[];
+  /** Replay this instead of asking the model. Set by the app's own code, never by the UI. */
+  recording?: Recording;
+  /** False when nobody is expected to be there: a stuck run then ends instead of asking. */
+  askWhenStuck?: boolean;
 }
 
 // ── agent ──────────────────────────────────────────────────────────────────
 
 export type AgentRequest =
-  | { id: number; kind: 'confirm'; gate: Gate; description: string; action: Action }
-  | { id: number; kind: 'ask'; question: string }
-  /** A plan step failed: the answer is a `StepDecision`. */
+  | { id: number; kind: 'confirm'; gate: Gate; description: string; action?: Action }
+  /** `options`: answers offered as buttons; `handoff`: something for the user to do in the page. */
+  | {
+      id: number;
+      kind: 'ask';
+      question: string;
+      options?: string[];
+      handoff?: boolean;
+      decline?: string;
+    }
+  /** A plan step failed: "retry", "skip", "stop", or what the user tells the agent. */
   | { id: number; kind: 'step-failed'; index: number; message: string };
 
-export type { Plan, StepDecision, StepStatus };
+export type { Plan, PlanCheck, StepDecision, StepStatus };
 
 export type AgentEventView =
   /** `planStep`: the plan step (0-based) an event belongs to, when running a plan. */
   | (AgentEvent & { planStep?: number })
   | { type: 'plan-step'; index: number; status: StepStatus; message?: string }
+  | { type: 'plan-add'; index: number; step: { instruction: string; expect: string } }
+  | { type: 'plan-checks'; checks: PlanCheck[]; domains: string[] }
   | {
       type: 'started';
       goal: string;
@@ -447,6 +594,14 @@ export interface AutoBrowseApi {
   secrets(): Promise<{ available: boolean; secrets: SecretView[] }>;
   saveSecret(input: SecretInput): Promise<SecretView[]>;
   deleteSecret(name: string): Promise<SecretView[]>;
+  /** The user's accounts, never their passwords. */
+  accounts(): Promise<{ available: boolean; accounts: AccountView[] }>;
+  /** Create (no id) or update an account; rejects with a readable error. */
+  saveAccount(input: AccountInput): Promise<AccountView[]>;
+  deleteAccount(id: string): Promise<AccountView[]>;
+  /** Open the account's sign-in page in the embedded browser and sign in. */
+  signInAccount(id: string): Promise<AccountSignInView>;
+  onAccountsChanged(listener: (accounts: AccountView[]) => void): () => void;
   preferences(): Promise<Preferences>;
   setPreferences(patch: Partial<Preferences>): Promise<Preferences>;
   onPreferencesChanged(listener: (value: Preferences) => void): () => void;
@@ -474,6 +629,8 @@ export interface AutoBrowseApi {
   /** Free the memory of the loaded built-in model; it stays chosen. */
   unloadModel(): Promise<void>;
   setDevice(device: ModelDevice): Promise<void>;
+  /** Try a server address without adding it; rejects with a readable error. */
+  probeServer(input: { baseUrl: string; apiKey?: string }): Promise<ServerProbeView>;
   /** Add or update a cloud provider or server; rejects with a readable error. */
   saveProvider(input: RemoteProviderInput): Promise<RemoteProviderView>;
   removeProvider(id: string): Promise<void>;
@@ -500,11 +657,25 @@ export interface AutoBrowseApi {
   /** A one-block automation from a past run: its goal, start page and plan. */
   saveSessionAsAutomation(sessionId: string): Promise<AutomationView>;
   deleteAutomation(id: string): Promise<void>;
-  /** Run it now (queued behind a run in progress). */
-  runAutomation(id: string): Promise<void>;
+  /** Run it now (queued behind a run in progress); `left`: only the rows not done yet. */
+  runAutomation(id: string, rows?: 'all' | 'left'): Promise<void>;
+  /** Read a CSV file; rejects with a readable error. */
+  parseTable(fileName: string, bytes: Uint8Array): Promise<TableData>;
+  automationTable(id: string): Promise<TableView | null>;
+  /** Accept or decline the recording an automation proposes. */
+  answerProposal(id: string, accept: boolean): Promise<void>;
+  /** Save the results to a file the user picks; resolves with its path, or null if cancelled. */
+  exportResults(id: string, format: 'csv' | 'json'): Promise<string | null>;
   /** Stop it if it runs, or take it out of the queue. */
   stopAutomation(id: string): void;
   onAutomationsChanged(listener: (automations: AutomationView[]) => void): () => void;
+
+  connectors(): Promise<ConnectorView[]>;
+  /** Let the user pick a folder; rejects with a readable error. */
+  addFolder(): Promise<void>;
+  updateConnector(id: string, patch: { name?: string; enabled?: boolean }): Promise<void>;
+  deleteConnector(id: string): Promise<void>;
+  onConnectorsChanged(listener: (connectors: ConnectorView[]) => void): () => void;
 
   runGoal(goal: string, options?: RunGoalOptions): Promise<void>;
   /** Ask the model for a plan of the goal; rejects with a readable error. */

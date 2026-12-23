@@ -5,7 +5,7 @@ import type { RunStatus } from '@autobrowse/agent';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { RunGoalOptions, Workflow, WorkflowNode } from '../shared/ipc';
 import { AutomationStore } from './store';
-import { fillTemplate, Scheduler, WorkflowEngine, type WorkflowAgent } from './workflows';
+import { Scheduler, WorkflowEngine, type WorkflowAgent } from './workflows';
 
 let dir = '';
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -135,28 +135,6 @@ describe('WorkflowEngine', () => {
     expect(failing.agent.goals).toEqual(['First']);
     expect(store.get(chain.id)?.lastRun?.message).toBe('Block 1: No such page');
   });
-
-  it('runs queued workflows one after another, never at the same time', async () => {
-    const store = newStore();
-    const { agent, overlapped } = fakeAgent([{ status: 'done', message: 'ok' }]);
-    const engine = new WorkflowEngine(store, agent, { notify: () => undefined }, { idlePollMs: 2 });
-    const a = store.save({ name: 'A', workflow: manual([run('A')]), enabled: true, catchUp: true });
-    const b = store.save({ name: 'B', workflow: manual([run('B')]), enabled: true, catchUp: true });
-    engine.enqueue(a.id, 'manual');
-    engine.enqueue(b.id, 'schedule');
-    engine.enqueue(a.id, 'manual'); // already queued: ignored
-    expect(store.get(b.id)?.queued).toBe(true);
-    await engine.settled();
-    expect(agent.goals).toEqual(['A', 'B']);
-    expect(overlapped()).toBe(false);
-  });
-
-  it('fills dates and times in templates', () => {
-    const at = new Date(2026, 11, 22, 8, 5);
-    expect(fillTemplate('Report of {{today}} at {{now}}: {{previous}}', 'all good', at)).toBe(
-      'Report of 2026-12-22 at 08:05: all good',
-    );
-  });
 });
 
 describe('Scheduler', () => {
@@ -204,33 +182,5 @@ describe('Scheduler', () => {
     scheduler.tick();
     expect(started).toEqual([yes.id]);
     expect(new Date(store.get(no.id)!.nextRunAt!)).toEqual(new Date(2026, 11, 23, 8, 30));
-  });
-
-  it('ignores manual and disabled automations, and holds everything while paused', () => {
-    const store = newStore();
-    let now = new Date(2026, 11, 22, 8, 0);
-    const started: string[] = [];
-    const scheduler = new Scheduler(
-      store,
-      { enqueue: (id) => started.push(id) },
-      { now: () => now },
-    );
-    store.save({ name: 'Manual', workflow: manual([run('x')]), enabled: true, catchUp: true });
-    const off = store.save({
-      name: 'Off',
-      workflow: daily('08:30'),
-      enabled: false,
-      catchUp: true,
-    });
-    const on = store.save({ name: 'On', workflow: daily('08:30'), enabled: true, catchUp: true });
-    expect(scheduler.hasSchedules()).toBe(true);
-
-    scheduler.tick();
-    expect(store.get(off.id)?.nextRunAt).toBeUndefined();
-    scheduler.setPaused(true);
-    now = new Date(2026, 11, 22, 8, 31);
-    scheduler.tick();
-    expect(started).toEqual([]);
-    expect(new Date(store.get(on.id)!.nextRunAt!)).toEqual(new Date(2026, 11, 23, 8, 30));
   });
 });

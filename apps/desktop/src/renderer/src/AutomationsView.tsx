@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type {
   AutomationView,
   Schedule,
+  TableData,
   Trigger,
   Workflow,
   WorkflowNode,
@@ -10,6 +11,7 @@ import type {
 import { api } from './api';
 import { timeAgo } from './format';
 import { STATUS_LABEL } from './SessionsView';
+import { ExportButtons, ProposalCard, TableBlock, TableResults } from './TableParts';
 
 /** Monday first, as people read a week; values are JavaScript day numbers. */
 const DAYS = [
@@ -42,7 +44,7 @@ const newId = () => `n${Date.now().toString(36)}${(localId++).toString(36)}`;
 function newNode(kind: WorkflowNodeKind): WorkflowNode {
   switch (kind) {
     case 'run':
-      return { id: newId(), kind, goal: '', mode: 'plan', onFailure: 'stop' };
+      return { id: newId(), kind, goal: '', mode: 'direct', onFailure: 'stop' };
     case 'wait':
       return { id: newId(), kind, minutes: 10 };
     case 'condition':
@@ -121,6 +123,10 @@ interface Draft {
   workflow: Workflow;
   enabled: boolean;
   catchUp: boolean;
+  /** The table shown: the one it has, or the one just chosen. */
+  table: (Omit<TableData, 'delimiter'> & { total: number }) | null;
+  /** Set once the user chooses a file or removes the table. */
+  newTable?: TableData | null;
 }
 
 /** Automations: workflows with a trigger (by hand or on a schedule) and a chain of blocks. */
@@ -151,6 +157,7 @@ export function AutomationsView({ onRun, ready }: { onRun: () => void; ready: bo
               workflow: { trigger: { kind: 'manual' }, nodes: [newNode('run')] },
               enabled: true,
               catchUp: true,
+              table: null,
             })
           }
         >
@@ -178,19 +185,26 @@ export function AutomationsView({ onRun, ready }: { onRun: () => void; ready: bo
             key={a.id}
             automation={a}
             ready={ready}
-            onRun={() => {
+            onRun={(rows) => {
               onRun();
-              void api.runAutomation(a.id);
+              void api.runAutomation(a.id, rows);
             }}
-            onEdit={() =>
+            onEdit={async () => {
+              const table = a.table ? await api.automationTable(a.id) : null;
               setDraft({
                 id: a.id,
                 name: a.name,
                 workflow: structuredClone(a.workflow),
                 enabled: a.enabled,
                 catchUp: a.catchUp,
-              })
-            }
+                table: table && {
+                  fileName: table.fileName,
+                  columns: table.columns,
+                  rows: table.rows.map((r) => r.values),
+                  total: table.rows.length,
+                },
+              });
+            }}
           />
         ))}
       </div>
@@ -206,9 +220,17 @@ function AutomationCard({
 }: {
   automation: AutomationView;
   ready: boolean;
-  onRun: () => void;
+  onRun: (rows: 'all' | 'left') => void;
   onEdit: () => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const { table } = a;
+  const left = table ? table.total - table.done : 0;
+  const started = table !== undefined && table.done + table.failed > 0;
+  // A replay needs no model, unless the page changed.
+  const canRun =
+    ready ||
+    a.workflow.nodes.every((n) => n.kind !== 'run' || (n.mode === 'replay' && n.recording));
   const scheduled = a.workflow.trigger.kind === 'schedule';
   const running = a.runningNode !== undefined;
   const status = [
@@ -263,7 +285,7 @@ function AutomationCard({
       </ol>
       <div className="hint small">
         {running
-          ? `Running block ${a.runningNode! + 1} of ${a.workflow.nodes.length}…`
+          ? `Running ${a.runningRow !== undefined && table ? `row ${a.runningRow + 1} of ${table.total}, ` : ''}block ${a.runningNode! + 1} of ${a.workflow.nodes.length}…`
           : a.queued
             ? 'Waiting for the current run to end…'
             : status}
@@ -273,6 +295,23 @@ function AutomationCard({
           {a.lastRun.message}
         </div>
       )}
+      {table && (
+        <div className="table-progress">
+          <div className="row">
+            <span className="hint small grow">
+              ▦ {table.fileName} · {table.done} of {table.total} rows done
+              {table.failed > 0 && `, ${table.failed} did not work`}
+            </span>
+            <button type="button" className="link small" onClick={() => setOpen((v) => !v)}>
+              {open ? 'Hide rows' : 'Show rows'}
+            </button>
+          </div>
+          <progress value={table.done + table.failed} max={table.total} />
+          {open && <TableResults automation={a} />}
+        </div>
+      )}
+      {!running && <ProposalCard automation={a} />}
+      {!running && (a.history.length > 0 || started) && <ExportButtons id={a.id} />}
       <div className="row">
         {running || a.queued ? (
           <button type="button" className="stop" onClick={() => api.stopAutomation(a.id)}>
@@ -281,11 +320,21 @@ function AutomationCard({
         ) : (
           <button
             type="button"
-            disabled={!ready}
-            title={ready ? 'Run it now in the Browser section' : 'Choose a model first'}
-            onClick={onRun}
+            disabled={!canRun}
+            title={canRun ? 'Run it now in the Browser section' : 'Choose a model first'}
+            onClick={() => onRun('all')}
           >
-            Run now
+            {table ? 'Run all rows' : 'Run now'}
+          </button>
+        )}
+        {!running && !a.queued && started && left > 0 && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={!canRun}
+            onClick={() => onRun('left')}
+          >
+            Run the {left} left
           </button>
         )}
         <button type="button" className="secondary" onClick={onEdit}>
@@ -343,6 +392,7 @@ function WorkflowEditor({
         workflow: draft.workflow,
         enabled: draft.enabled,
         catchUp: draft.catchUp,
+        ...(draft.newTable === undefined ? {} : { table: draft.newTable }),
       });
       onClose();
     } catch (e) {
@@ -383,6 +433,16 @@ function WorkflowEditor({
           draft={draft}
           onChange={(trigger) => setWorkflow({ ...draft.workflow, trigger })}
           onOptions={(patch) => onChange({ ...draft, ...patch })}
+        />
+        <TableBlock
+          table={draft.table}
+          onChange={(table) =>
+            onChange({
+              ...draft,
+              table: table && { ...table, total: table.rows.length },
+              newTable: table,
+            })
+          }
         />
         {nodes.map((node, i) => (
           <div key={node.id} className="flow-item">
@@ -678,6 +738,7 @@ function Block({
             label={`How block ${index + 1} runs`}
             value={node.mode}
             options={[
+              { value: 'replay' as const, label: 'Replay, no model' },
               ...(node.plan
                 ? [
                     {
@@ -691,6 +752,7 @@ function Block({
             ]}
             onChange={(mode) => onChange({ ...node, mode })}
           />
+          {node.mode === 'replay' && <ReplayHint node={node} />}
           <label className="field-row">
             <span className="label">If it fails</span>
             <select
@@ -803,6 +865,34 @@ function Block({
       </div>
       {body}
     </section>
+  );
+}
+
+/** What "Replay" will do for this block, as it is now. */
+function ReplayHint({ node }: { node: Extract<WorkflowNode, { kind: 'run' }> }) {
+  const { recording } = node;
+  if (!recording || recording.goal !== node.goal) {
+    return (
+      <p className="hint small">
+        The first run uses the model and is recorded. The next ones repeat its actions
+        {recording ? ' (this goal was edited, so it will be recorded again)' : ''}.
+      </p>
+    );
+  }
+  const count = recording.steps.reduce((sum, s) => sum + s.actions.length, 0);
+  return (
+    <>
+      <p className="hint small">
+        Repeats {count} recorded action{count === 1 ? '' : 's'}. If the page has changed, the model
+        does that step and you are asked whether to keep the correction.
+      </p>
+      {recording.choice && (
+        <p className="warning small">
+          This goal picks something from the page. A replay picks the same thing every time, even if
+          another one is now cheaper, newer or first.
+        </p>
+      )}
+    </>
   );
 }
 

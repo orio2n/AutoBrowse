@@ -372,6 +372,12 @@ button.small {
   border: 1px solid var(--warn-border);
 }
 
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 /* ── snapshot ───────────────────────────────────────────── */
 
 /* ── console: what the model sees, and commands ─────────── */
@@ -567,11 +573,6 @@ kbd {
   padding: 0 4px;
 }
 
-.servers {
-  margin: 0;
-  padding-left: 18px;
-}
-
 /* ── browser area ───────────────────────────────────────── */
 
 .browser {
@@ -765,11 +766,6 @@ button.stop {
 
 /* ── models ─────────────────────────────────────────────── */
 
-.hardware {
-  margin: 0;
-  font-size: 13px;
-}
-
 .model {
   background: var(--card);
   border: 1px solid var(--border);
@@ -780,11 +776,6 @@ button.stop {
   gap: 6px;
 }
 
-.model.highlight {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-
 .model.active {
   background: var(--active-bg);
 }
@@ -793,21 +784,12 @@ button.stop {
   font-size: 13px;
 }
 
-.model progress {
-  flex: 1;
-  accent-color: var(--accent);
-}
-
 .fit {
   margin-left: auto;
   font-size: 11px;
   padding: 1px 8px;
   border-radius: 999px;
   white-space: nowrap;
-}
-
-.hub-file .fit {
-  margin-left: 6px;
 }
 
 .fit.gpu {
@@ -830,20 +812,10 @@ button.stop {
   font-weight: 600;
 }
 
-.hub,
-.servers {
+.hub {
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.hub-result {
-  display: flex;
-  justify-content: space-between;
-  background: var(--card);
-  color: var(--text);
-  border: 1px solid var(--border);
-  text-align: left;
 }
 
 button.link {
@@ -1174,19 +1146,6 @@ button.danger {
   overflow-x: hidden;
 }
 
-/* GPU / CPU choice in the Models section. */
-.device-choice {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 4px 0 12px;
-  flex-wrap: wrap;
-}
-
-.device-choice .label {
-  margin: 0 6px 0 0;
-}
-
 .segment {
   background: var(--card);
   color: var(--text);
@@ -1198,11 +1157,6 @@ button.danger {
   background: var(--accent);
   color: var(--accent-text);
   border-color: var(--accent);
-}
-
-/* Cloud providers and other servers. */
-.cloud {
-  margin-top: 18px;
 }
 
 .provider-form {
@@ -1327,6 +1281,31 @@ code {
   margin-top: 3px;
   font-size: 12px;
   color: var(--muted);
+}
+
+.plan-checks {
+  list-style: none;
+  margin: 0;
+  padding: 8px 10px;
+  display: grid;
+  gap: 4px;
+  background: var(--bg);
+  border-radius: 8px;
+}
+
+.plan-checks li {
+  display: flex;
+  gap: 8px;
+}
+
+.plan-checks li.done,
+.plan-checks li.done .plan-status {
+  color: var(--ok);
+}
+
+.plan-checks li.skipped {
+  color: var(--muted);
+  text-decoration: line-through;
 }
 
 .plan-status {
@@ -1701,4 +1680,508 @@ button.segment {
 .workflow-error {
   max-width: 640px;
   margin: 0 auto 8px;
+}
+
+/* ── cards of models, servers and accounts ──────────────── */
+.page.wide {
+  max-width: 1120px;
+}
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 12px;
+}
+
+.tile {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tile.highlight,
+.tile.active {
+  border-color: var(--accent);
+}
+
+.tile.active {
+  border-color: var(--ok);
+  background: var(--active-bg);
+}
+
+.tile.off {
+  background: transparent;
+}
+
+.tile-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tile-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.tile-title > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile-text,
+.tile .hint,
+.tile .error-text {
+  margin: 0;
+}
+
+.tile-text {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* Buttons line up at the bottom of a row of cards, whatever the length of their text. */
+.tile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.tile-actions select,
+.tile-actions input {
+  width: 0;
+  min-width: 120px;
+}
+
+.tile-actions progress {
+  flex: 1;
+  min-width: 80px;
+  accent-color: var(--accent);
+}
+
+.tile-links {
+  display: flex;
+  gap: 14px;
+  font-size: 12px;
+}
+
+button.link.danger {
+  color: var(--error);
+}
+
+.avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: #fff;
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.avatar.logo {
+  box-shadow: inset 0 0 0 1px rgb(128 128 128 / 25%);
+}
+
+.avatar.logo img {
+  width: 22px;
+  height: 22px;
+}
+
+.avatar.plus {
+  background: transparent;
+  color: var(--muted);
+  border: 1px dashed var(--muted);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.address {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fit-text {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.fit-text.gpu,
+.ok-text {
+  color: var(--ok);
+}
+
+.fit-text.cpu {
+  color: var(--warn-text);
+}
+
+.fit-text.too-large {
+  color: var(--error);
+}
+
+.ok-text {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.group-title {
+  margin: 0;
+  font-size: 15px;
+}
+
+.page > .group-title {
+  margin-top: 12px;
+}
+
+/* ── models: the one in use, and where models run ───────── */
+.active-model,
+.hardware-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.active-model .dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.active-model.ready .dot {
+  background: var(--ok);
+}
+
+.active-model.loading .dot {
+  background: #e0a030;
+}
+
+.active-model.error .dot {
+  background: var(--error);
+}
+
+.source-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+button.source-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  text-align: left;
+  white-space: normal;
+}
+
+button.source-tab:hover {
+  background: var(--card);
+}
+
+button.source-tab.selected {
+  background: var(--card);
+  border-color: var(--accent);
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+
+.source-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--border);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.source-body {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  margin-top: 10px;
+}
+
+.source-body > p {
+  margin: 0;
+}
+
+.server-form label,
+.account-form .field-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.form-grid .full {
+  grid-column: 1 / -1;
+}
+
+.card-grid .form-grid {
+  grid-template-columns: 1fr;
+}
+
+button.hub-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  min-width: 0;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  text-align: left;
+}
+
+button.hub-result:hover,
+button.service:hover {
+  border-color: var(--accent);
+}
+
+/* ── accounts ───────────────────────────────────────────── */
+.lead {
+  margin: 0;
+  font-size: 13px;
+}
+
+.service-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+
+button.service {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  text-align: left;
+}
+
+.account-form {
+  max-width: 520px;
+  padding: 16px;
+}
+
+.account-form details {
+  display: flex;
+  flex-direction: column;
+}
+
+.account-form details > label {
+  margin-top: 8px;
+}
+
+.account-form summary {
+  cursor: pointer;
+}
+
+.facts {
+  margin: 14px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.browser-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--border);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.browser-notice.ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.browser-notice.error {
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.browser-notice button {
+  padding: 2px 10px;
+}
+
+/* ── tables and replay ──────────────────────────────────── */
+.table-scroll {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.data-table th,
+.data-table td {
+  padding: 5px 8px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+  max-width: 260px;
+  overflow-wrap: anywhere;
+}
+
+.data-table th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  color: var(--muted);
+}
+
+.table-block {
+  margin-top: 14px;
+}
+
+.table-progress {
+  display: grid;
+  gap: 6px;
+}
+
+.table-progress progress {
+  width: 100%;
+  accent-color: var(--ok);
+}
+
+.export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.export-message {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+
+button.pill.column {
+  border: 1px solid var(--border);
+  font-family: var(--mono);
+  cursor: copy;
+}
+
+.proposal {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+}
+
+.proposal ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+
+/* ── connectors ─────────────────────────────────────────── */
+.avatar.folder {
+  background: #d9a441;
+}
+
+.avatar.folder svg {
+  width: 20px;
+  height: 20px;
+  fill: #fff;
+}
+
+input.connector-name {
+  width: 100%;
+  padding: 2px 4px;
+  margin-left: -5px;
+  border-color: transparent;
+  background: transparent;
+  font-weight: 600;
+}
+
+input.connector-name:hover,
+input.connector-name:focus {
+  border-color: var(--border);
+}
+
+.folder-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.folder-chips button.pill {
+  border: 1px solid var(--border);
+  color: var(--text);
 }

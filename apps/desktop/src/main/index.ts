@@ -12,15 +12,22 @@ import {
   WebContentsView,
 } from 'electron';
 import { IPC } from '../shared/ipc';
+import { AccountVault } from './accounts';
 import { AgentRunner } from './agent-runner';
 import { AutomationBrowser } from './automation-browser';
+import { ConnectorStore } from './connectors';
 import { DexterService } from './dexter';
 import { registerIpc } from './ipc';
 import { PreferencesStore } from './preferences';
 import { SecretVault } from './secrets';
 import { ModelService } from './models';
 import {
+  accountPasswordsPath,
+  accountsPath,
+  automationTablesDir,
   automationsPath,
+  connectorsPath,
+  dataDir,
   dexterSettingsPath,
   modelsDir,
   preferencesPath,
@@ -32,6 +39,7 @@ import {
   settingsPath,
 } from './paths';
 import { AutomationStore, SessionStore } from './store';
+import { TableStore } from './table';
 import { EncryptedStore } from './vault';
 import { Scheduler, WorkflowEngine } from './workflows';
 
@@ -52,7 +60,10 @@ const dexter = new DexterService(modelsDir(), runtimesDir(), dexterSettingsPath(
 const sessions = new SessionStore(sessionsPath());
 const preferences = new PreferencesStore(preferencesPath());
 const secrets = new SecretVault(secretsPath(), new EncryptedStore(secretValuesPath()));
+const accounts = new AccountVault(accountsPath(), new EncryptedStore(accountPasswordsPath()));
+const connectors = new ConnectorStore(connectorsPath(), dataDir());
 const automations = new AutomationStore(automationsPath());
+const tables = new TableStore(automationTablesDir());
 
 const icon = nativeImage.createFromPath(join(here, '../../resources/tray.png'));
 let mainWindow: BaseWindow | null = null;
@@ -141,21 +152,30 @@ function createWindow(): void {
   layout();
   window.on('resize', layout);
 
-  const agent = new AgentRunner(browser, models, dexter, sessions, secrets, (event) => {
-    if (!ui.webContents.isDestroyed()) ui.webContents.send(IPC.agentEvent, event);
-    // A run waiting for the user while the window is hidden or in the background: tell them.
-    if (event.type === 'request' && (!window.isVisible() || !window.isFocused())) {
-      notify(
-        'AutoBrowse is waiting for you',
-        event.request.kind === 'confirm'
-          ? `${event.request.gate.reason}. Open AutoBrowse to allow or refuse it.`
-          : event.request.kind === 'ask'
-            ? event.request.question
-            : `Step ${event.request.index + 1} did not work: ${event.request.message}`,
-      );
-    }
-  });
-  const workflows = new WorkflowEngine(automations, agent, { notify });
+  const agent = new AgentRunner(
+    browser,
+    models,
+    dexter,
+    sessions,
+    secrets,
+    accounts,
+    connectors,
+    (event) => {
+      if (!ui.webContents.isDestroyed()) ui.webContents.send(IPC.agentEvent, event);
+      // A run waiting for the user while the window is hidden or in the background: tell them.
+      if (event.type === 'request' && (!window.isVisible() || !window.isFocused())) {
+        notify(
+          'AutoBrowse is waiting for you',
+          event.request.kind === 'confirm'
+            ? `${event.request.gate.reason}. Open AutoBrowse to allow or refuse it.`
+            : event.request.kind === 'ask'
+              ? event.request.question
+              : `Step ${event.request.index + 1} did not work: ${event.request.message}`,
+        );
+      }
+    },
+  );
+  const workflows = new WorkflowEngine(automations, agent, { notify }, { tables });
   scheduler = new Scheduler(automations, workflows);
   scheduler.start();
   registerIpc(ui.webContents, {
@@ -167,7 +187,10 @@ function createWindow(): void {
     agent,
     preferences,
     secrets,
+    accounts,
+    connectors,
     workflows,
+    tables,
   });
 
   // Links in our own UI open in the user's default browser, never inside the app.

@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { Plan, StepStatus } from '@autobrowse/agent';
+import type { Plan, PlanCheck, Recording, StepStatus } from '@autobrowse/agent';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type {
   AutomationInput,
   AutomationPlan,
   AutomationView,
+  RecordingProposal,
   SessionStepView,
   SessionSummaryView,
   SessionView,
@@ -48,7 +49,7 @@ class Listeners<T> {
 }
 
 export function summarize(session: SessionView): SessionSummaryView {
-  const { steps, plan, ...rest } = session;
+  const { steps, plan, recording: _recording, ...rest } = session;
   return {
     ...rest,
     stepCount: steps.length,
@@ -102,6 +103,7 @@ export class SessionStore {
             plan: {
               steps: input.plan.steps.map((step) => ({ ...step, status: 'pending' as const })),
               domains: input.plan.domains,
+              ...(input.plan.live ? { live: true } : {}),
             },
           }
         : {}),
@@ -133,6 +135,23 @@ export class SessionStore {
     this.changed(false);
   }
 
+  /** A live plan grew by one step. */
+  addPlanStep(id: string, index: number, step: { instruction: string; expect: string }): void {
+    const plan = this.get(id)?.plan;
+    if (!plan) return;
+    plan.steps[index] = { ...step, status: 'pending' };
+    this.changed(false);
+  }
+
+  /** What a live plan must achieve, what of it is achieved, and the sites it may visit. */
+  setPlanChecks(id: string, checks: PlanCheck[], domains: string[]): void {
+    const plan = this.get(id)?.plan;
+    if (!plan) return;
+    plan.checks = checks;
+    plan.domains = domains;
+    this.changed(false);
+  }
+
   /** Add a note to a step: something the browser did by itself, such as refusing cookies. */
   addNote(id: string, step: number, note: string): void {
     const session = this.get(id);
@@ -144,6 +163,13 @@ export class SessionStore {
     }
     existing.notes = [...(existing.notes ?? []), note];
     this.changed(false);
+  }
+
+  setRecording(id: string, recording: Recording): void {
+    const session = this.get(id);
+    if (!session) return;
+    session.recording = recording;
+    this.changed(true);
   }
 
   finish(
@@ -244,6 +270,9 @@ function migrate(raw: Record<string, unknown>): AutomationView {
     ...(lastRun ? { lastRun } : {}),
     history: base.history ?? (lastRun ? [lastRun] : []),
     ...(base.nextRunAt ? { nextRunAt: base.nextRunAt } : {}),
+    ...(base.table ? { table: base.table } : {}),
+    ...(base.proposal ? { proposal: base.proposal } : {}),
+    ...(base.declined ? { declined: base.declined } : {}),
   };
 }
 
@@ -252,12 +281,16 @@ export function workflowFromSession(session: SessionView): Workflow {
   const plan = session.plan
     ? {
         steps: session.plan.steps
-          .filter((step) => step.status !== 'skipped')
+          // A live plan keeps its wrong turns: replay only what worked.
+          .filter((s) => s.status !== 'skipped' && !(session.plan?.live && s.status === 'failed'))
           .map((step) => ({ instruction: step.instruction, expect: step.expect })),
         domains: session.plan.domains,
       }
     : undefined;
   const saved = plan && plan.steps.length > 0;
+  const { recording } = session;
+  // "The cheapest one" may be another one next time: those goals keep the model, unless asked.
+  const replay = recording && !recording.choice;
   return {
     trigger: { kind: 'manual' },
     nodes: [
@@ -266,12 +299,19 @@ export function workflowFromSession(session: SessionView): Workflow {
         kind: 'run',
         goal: session.goal,
         ...(session.startUrl ? { startUrl: session.startUrl } : {}),
-        mode: saved ? 'saved' : 'direct',
+        mode: replay ? 'replay' : saved ? 'saved' : 'direct',
         ...(saved ? { plan } : {}),
+        ...(recording ? { recording } : {}),
         onFailure: 'stop',
       },
     ],
   };
+}
+
+interface AutomationRuntime {
+  runningNode?: number;
+  runningRow?: number;
+  queued?: boolean;
 }
 
 /** Automations: workflows with a trigger and blocks, their runs, and when they run next. */
@@ -279,7 +319,7 @@ export class AutomationStore {
   private automations: AutomationView[];
   private readonly listeners = new Listeners<AutomationView[]>();
   /** Runtime state, never written to the file. */
-  private readonly runtime = new Map<string, { runningNode?: number; queued?: boolean }>();
+  private readonly runtime = new Map<string, AutomationRuntime>();
 
   constructor(private readonly file: string) {
     this.automations = readJson<Record<string, unknown>[]>(file, [])
@@ -307,6 +347,8 @@ export class AutomationStore {
     if (existing) {
       existing.name = input.name;
       existing.workflow = input.workflow;
+      // A goal that was edited is no longer the one that was recorded.
+      delete existing.proposal;
       existing.enabled = input.enabled;
       existing.catchUp = input.catchUp;
       existing.updatedAt = now;
@@ -351,7 +393,42 @@ export class AutomationStore {
     this.changed();
   }
 
-  setRuntime(id: string, state: { runningNode?: number; queued?: boolean }): void {
+  /** The table it runs for (its rows live in the TableStore). */
+  setTable(id: string, table: AutomationView['table'] | null): void {
+    const automation = this.automations.find((a) => a.id === id);
+    if (!automation) return;
+    if (table) automation.table = table;
+    else delete automation.table;
+    this.changed();
+  }
+
+  /** Propose a recording for a block, unless the user already declined a first one. */
+  propose(id: string, proposal: RecordingProposal): void {
+    const automation = this.automations.find((a) => a.id === id);
+    if (!automation) return;
+    if (proposal.changes.length === 0 && automation.declined?.includes(proposal.nodeId)) return;
+    automation.proposal = proposal;
+    this.changed();
+  }
+
+  answerProposal(id: string, accept: boolean): void {
+    const automation = this.automations.find((a) => a.id === id);
+    const proposal = automation?.proposal;
+    if (!automation || !proposal) return;
+    delete automation.proposal;
+    const node = automation.workflow.nodes.find((n) => n.id === proposal.nodeId);
+    if (node?.kind === 'run') {
+      if (accept) {
+        node.recording = proposal.recording;
+        node.mode = 'replay';
+      } else if (proposal.changes.length === 0) {
+        automation.declined = [...(automation.declined ?? []), node.id];
+      }
+    }
+    this.changed();
+  }
+
+  setRuntime(id: string, state: AutomationRuntime): void {
     if (state.runningNode === undefined && !state.queued) this.runtime.delete(id);
     else this.runtime.set(id, state);
     this.listeners.emit(this.list());

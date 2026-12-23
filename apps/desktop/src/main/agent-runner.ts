@@ -1,19 +1,31 @@
 import {
+  describeSignIn,
+  makeRecording,
   maskSecrets,
   planGoal,
   runGoal,
   runPlan,
+  runReplay,
   type AgentEvent,
+  type AskDetails,
   type Plan,
   type PlanEvent,
+  type RecordedAction,
+  type Recording,
   type RunStatus,
-  type StepDecision,
 } from '@autobrowse/agent';
 import { normalizeUrl } from '@autobrowse/browser';
 import type { LlmProvider } from '@autobrowse/inference';
 import { errorMessage } from '@autobrowse/shared';
-import type { AgentEventView, AgentRequest, RunGoalOptions } from '../shared/ipc';
+import type {
+  AccountSignInView,
+  AgentEventView,
+  AgentRequest,
+  RunGoalOptions,
+} from '../shared/ipc';
+import type { AccountVault } from './accounts';
 import type { AutomationBrowser } from './automation-browser';
+import type { ConnectorStore } from './connectors';
 import type { DexterService } from './dexter';
 import type { ModelService } from './models';
 import type { SecretVault } from './secrets';
@@ -24,6 +36,9 @@ export interface RunOutcome {
   status: RunStatus;
   message: string;
   sessionId?: string;
+  /** What it did, to replay it; after a replay, only when the model had to correct it. */
+  recording?: Recording;
+  changes?: string[];
 }
 
 type RequestInput =
@@ -44,6 +59,8 @@ export class AgentRunner {
   private controller: AbortController | null = null;
   /** A goal is waiting for its model to load. */
   private starting = false;
+  /** A sign-in started from the Accounts section is using the browser. */
+  private signingIn = false;
   private nextRequestId = 1;
   private pending = new Map<number, (value: boolean | string | null) => void>();
   /** While paused: resolves when the user resumes or stops. */
@@ -55,17 +72,22 @@ export class AgentRunner {
     private readonly dexter: DexterService,
     private readonly sessions: SessionStore,
     private readonly secrets: SecretVault,
+    private readonly accounts: AccountVault,
+    private readonly connectors: ConnectorStore,
     private readonly send: (event: AgentEventView) => void,
   ) {}
 
   get running(): boolean {
-    return this.controller !== null;
+    return this.controller !== null || this.signingIn;
   }
 
   /** Ask the model for a plan of the goal, for the user to read and edit before it runs. */
   async plan(typedGoal: string): Promise<Plan> {
     const provider = await this.readyProvider();
-    const goal = maskSecrets(typedGoal, this.secrets.reveal());
+    const goal = maskSecrets(typedGoal, [
+      ...this.secrets.reveal(),
+      ...this.accounts.forRun().secrets,
+    ]);
     const { plan } = await planGoal(goal, provider);
     return plan;
   }
@@ -75,9 +97,12 @@ export class AgentRunner {
     if (this.controller || this.starting) {
       throw new Error('A goal is already running. Stop it first.');
     }
+    if (this.signingIn) throw new Error('A sign-in is in progress. Try again in a moment.');
+    const { recording } = options;
     let provider: LlmProvider;
     try {
-      provider = await this.readyProvider();
+      // A replay loads the model only if the page has changed.
+      provider = recording ? this.providerIfNeeded() : await this.readyProvider();
     } catch (error) {
       const message = errorMessage(error);
       this.send({ type: 'finished', status: 'error', message, steps: 0, tokens: 0 });
@@ -89,10 +114,17 @@ export class AgentRunner {
     // A stored secret typed in full in the goal becomes its placeholder: the model, the session
     // history and the step log never see it.
     const secrets = this.secrets.reveal();
-    const goal = maskSecrets(typedGoal, secrets);
-    const plan = options.plan ? { ...options.plan, goal } : undefined;
+    const accounts = this.accounts.forRun();
+    const goal = maskSecrets(typedGoal, [...secrets, ...accounts.secrets]);
+    // A replay shows its steps like a plan.
+    const steps = recording?.steps.map(({ instruction, expect }) => ({ instruction, expect }));
+    const plan = steps
+      ? { goal, steps, domains: recording!.domains }
+      : options.plan
+        ? { ...options.plan, goal }
+        : undefined;
     const hands = this.dexter.hands;
-    const model = hands ? `${provider.model} + ${hands.name}` : provider.model;
+    const model = hands && !recording ? `${provider.model} + ${hands.name}` : provider.model;
     const session = this.sessions.start({
       goal,
       model,
@@ -111,12 +143,17 @@ export class AgentRunner {
       ...(plan && options.fromStep ? { fromStep: options.fromStep } : {}),
     });
 
+    const actions: { planStep?: number; recorded: RecordedAction }[] = [];
     const record = (event: AgentEvent | PlanEvent) => {
       if (event.type === 'plan-step') {
         this.sessions.updatePlanStep(session.id, event.index, {
           status: event.status,
           ...(event.status === 'done' && event.message ? { result: event.message } : {}),
         });
+      } else if (event.type === 'plan-add') {
+        this.sessions.addPlanStep(session.id, event.index, event.step);
+      } else if (event.type === 'plan-checks') {
+        this.sessions.setPlanChecks(session.id, event.checks, event.domains);
       } else if (event.type === 'decision') {
         this.sessions.updateStep(session.id, event.step, {
           action: event.description,
@@ -125,6 +162,12 @@ export class AgentRunner {
         });
       } else if (event.type === 'outcome') {
         this.sessions.updateStep(session.id, event.step, { ok: event.ok, outcome: event.message });
+        if (event.recorded) {
+          actions.push({
+            recorded: event.recorded,
+            ...('planStep' in event ? { planStep: event.planStep } : {}),
+          });
+        }
       } else if (event.type === 'notice') {
         this.sessions.addNote(session.id, event.step, event.message);
       } else if (event.type === 'finished') {
@@ -159,17 +202,21 @@ export class AgentRunner {
       provider,
       signal: controller.signal,
       secrets,
+      accounts,
+      connectors: this.connectors.forRun(),
+      ...(sentTo ? { sentTo } : {}),
       ...(hands ? { hands } : {}),
+      askWhenStuck: options.askWhenStuck ?? true,
       checkpoint: () => this.pauseGate?.promise ?? Promise.resolve(),
       confirm: async (request: Parameters<Parameters<typeof runGoal>[0]['confirm']>[0]) =>
         (await this.request({
           kind: 'confirm',
           gate: request.gate,
           description: request.description,
-          action: request.action,
+          ...(request.action ? { action: request.action } : {}),
         })) === true,
-      askUser: async (question: string) => {
-        const answer = await this.request({ kind: 'ask', question });
+      askUser: async (question: string, details: AskDetails = {}) => {
+        const answer = await this.request({ kind: 'ask', question, ...details });
         return typeof answer === 'string' && answer.trim() ? answer : null;
       },
     };
@@ -177,7 +224,9 @@ export class AgentRunner {
     try {
       if (options.startUrl) {
         try {
-          await this.browser.driver.navigate(normalizeUrl(options.startUrl));
+          const start = normalizeUrl(options.startUrl);
+          if (!/^https?:/i.test(start)) throw new Error('it is not a web address');
+          await this.browser.driver.navigate(start);
         } catch (error) {
           relay({
             type: 'finished',
@@ -189,6 +238,20 @@ export class AgentRunner {
           return outcome;
         }
       }
+      if (recording) {
+        const replayed = await runReplay({
+          ...common,
+          recording: { ...recording, goal },
+          onEvent: relay,
+        });
+        if (replayed.healed) {
+          outcome = { ...outcome, recording: replayed.healed, changes: replayed.changes };
+        }
+        return outcome;
+      }
+      const startedOn = options.startUrl
+        ? undefined
+        : await this.browser.driver.currentUrl().catch(() => undefined);
       if (plan) {
         await runPlan({
           ...common,
@@ -201,11 +264,30 @@ export class AgentRunner {
           onEvent: relay,
           onStepFailed: async ({ index, message }) => {
             const answer = await this.request({ kind: 'step-failed', index, message });
-            return answer === 'retry' || answer === 'skip' ? (answer as StepDecision) : 'stop';
+            if (answer === 'retry' || answer === 'skip') return answer;
+            if (typeof answer !== 'string' || answer === 'stop' || !answer.trim()) return 'stop';
+            return { tell: maskSecrets(answer.trim(), [...secrets, ...accounts.secrets]) };
           },
         });
       } else {
         await runGoal({ ...common, goal, maxSteps: ACTIONS_PER_GOAL, onEvent: relay });
+      }
+      if (outcome.status === 'done') {
+        const known = [...secrets, ...accounts.secrets];
+        const pageText = await this.browser.driver.pageText().catch(() => '');
+        const ran = this.sessions.get(session.id)?.plan;
+        const made = makeRecording({
+          goal,
+          ...(startedOn ? { startedOn: maskSecrets(startedOn, known) } : {}),
+          ...(ran ? { steps: ran.steps, domains: ran.domains } : {}),
+          actions,
+          answer: outcome.message,
+          pageText: maskSecrets(pageText, known),
+        });
+        if (made) {
+          this.sessions.setRecording(session.id, made);
+          outcome = { ...outcome, recording: made };
+        }
       }
     } finally {
       this.controller = null;
@@ -213,6 +295,34 @@ export class AgentRunner {
       this.closeAll();
     }
     return outcome;
+  }
+
+  /** Open an account's sign-in page and sign in, for the Accounts section. No model is involved. */
+  async signIn(id: string): Promise<AccountSignInView> {
+    if (this.running || this.starting) {
+      throw new Error('The browser is busy with a goal. Stop it or wait for it to end.');
+    }
+    const account = this.accounts.reveal().find((a) => a.id === id);
+    if (!account) throw new Error('The password of this account cannot be read. Type it again.');
+    this.signingIn = true;
+    const { driver } = this.browser;
+    try {
+      await driver.navigate(account.loginUrl ?? `https://${account.site}`);
+      await driver.refuseCookies({ waitMs: 1500 }).catch(() => null);
+      const { site, username, password } = account;
+      const found = await driver.hasSignInForm({ waitMs: 5000 });
+      const result = found ? await driver.signIn({ site, username, password }) : null;
+      if (!result) {
+        return {
+          ok: false,
+          message: `No sign-in form on this page of ${site}. You may be signed in already, or the site wants to check you are human: look at the page. If it is the wrong page, edit the account.`,
+        };
+      }
+      this.accounts.record(id, result.status);
+      return { ok: result.status === 'signed-in', message: describeSignIn(account, result.status) };
+    } finally {
+      this.signingIn = false;
+    }
   }
 
   /** Hold the run before its next action, or let it go on. */
@@ -258,6 +368,21 @@ export class AgentRunner {
         ? `Could not load ${active.label}: ${active.detail ?? 'unknown error'}`
         : 'No model is ready. Download one and press Use in the Models tab.',
     );
+  }
+
+  /** Stands for the model during a replay: loads the chosen one on the first question to it. */
+  private providerIfNeeded(): LlmProvider {
+    let ready: Promise<LlmProvider> | undefined;
+    return {
+      id: 'replay',
+      label: 'Replay',
+      model: 'Replay, no model',
+      chat: async (request) => {
+        ready ??= this.readyProvider();
+        return (await ready).chat(request);
+      },
+      listModels: async () => [],
+    };
   }
 
   private request(input: RequestInput): Promise<boolean | string | null> {

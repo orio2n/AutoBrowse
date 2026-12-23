@@ -1,11 +1,14 @@
 import { useState } from 'react';
-import type { StepStatus } from '../../shared/ipc';
+import type { PlanCheck, StepStatus } from '../../shared/ipc';
 import { api } from './api';
 
 /** A plan as the UI holds it: editable steps, their progress, and the allowed sites. */
 export interface PlanDraft {
   steps: { instruction: string; expect: string; status: StepStatus; result?: string }[];
   domains: string[];
+  /** Written while it runs: the model adds steps until every check is achieved. */
+  live?: boolean;
+  checks?: PlanCheck[];
 }
 
 const STATUS_ICON: Record<StepStatus, string> = {
@@ -73,12 +76,13 @@ export function PlanCard({
     setNewDomain('');
   };
 
-  const valid = plan.steps.length > 0 && plan.steps.every((s) => s.instruction.trim());
+  const valid =
+    (plan.live || plan.steps.length > 0) && plan.steps.every((s) => s.instruction.trim());
 
   return (
     <div className="card plan" aria-label="Plan">
       <div className="row">
-        <span className="label grow">Plan</span>
+        <span className="label grow">Plan{plan.live ? ' · written as it goes' : ''}</span>
         {running ? (
           <button type="button" className="small" onClick={() => api.pauseGoal(!paused)}>
             {paused ? 'Resume' : 'Pause'}
@@ -88,13 +92,37 @@ export function PlanCard({
             <button type="button" disabled={!valid} onClick={() => onStart(0)}>
               {ran ? 'Run again' : 'Start'}
             </button>
-            <button type="button" className="small" onClick={onDiscard} title="Close the plan">
+            <button
+              type="button"
+              className="small"
+              onClick={onDiscard}
+              aria-label="Close the plan"
+              title="Close the plan"
+            >
               ✕
             </button>
           </>
         )}
       </div>
       {paused && <p className="hint">Paused before the next action. Resume, or press Stop.</p>}
+
+      {plan.checks && plan.checks.length > 0 && (
+        <ul className="plan-checks" aria-label="To achieve">
+          {plan.checks.map((check) => (
+            <li
+              key={check.text}
+              className={check.done ? 'done' : check.skipped ? 'skipped' : ''}
+              title={check.done ? 'achieved' : check.skipped ? 'left aside' : 'to achieve'}
+            >
+              <span className="plan-status">{check.done ? '☑' : '☐'}</span>
+              {check.text}
+            </li>
+          ))}
+        </ul>
+      )}
+      {running && plan.live && !plan.steps.some((s) => s.status === 'running') && (
+        <p className="hint">Looking at the page to write the next step…</p>
+      )}
 
       <ol className="plan-steps">
         {plan.steps.map((step, i) => (
@@ -217,6 +245,7 @@ export function PlanCard({
       </div>
       <p className="hint small">
         Leaving these sites asks you first. Edit a step that went wrong, then run from it.
+        {plan.live && ' Your steps run as you wrote them; the model adds what is still missing.'}
       </p>
     </div>
   );

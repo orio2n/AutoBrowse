@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
-export type Section = 'browser' | 'models' | 'sessions' | 'automations' | 'settings';
+export type Section =
+  'browser' | 'models' | 'sessions' | 'automations' | 'accounts' | 'connectors' | 'settings';
 
 const ICONS: Record<Section, ReactNode> = {
   browser: (
@@ -26,6 +27,17 @@ const ICONS: Record<Section, ReactNode> = {
       <path d="M13 3L5 13h6l-1 8 8-10h-6z" />
     </svg>
   ),
+  accounts: (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <circle cx="8" cy="15" r="4.5" />
+      <path d="M11.2 11.8L20 3M16 7l3 3" />
+    </svg>
+  ),
+  connectors: (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />
+    </svg>
+  ),
   settings: (
     <svg viewBox="0 0 24 24" aria-hidden>
       <circle cx="12" cy="12" r="3" />
@@ -39,7 +51,9 @@ export const SECTIONS: { id: Section; label: string; hint: string }[] = [
   { id: 'models', label: 'Models', hint: 'Download and choose models (Ctrl+2)' },
   { id: 'sessions', label: 'Sessions', hint: 'Every goal you ran (Ctrl+3)' },
   { id: 'automations', label: 'Automations', hint: 'Saved goals to run again (Ctrl+4)' },
-  { id: 'settings', label: 'Settings', hint: 'Theme, secrets and version (Ctrl+5)' },
+  { id: 'accounts', label: 'Accounts', hint: 'Sites the browser signs in to (Ctrl+5)' },
+  { id: 'connectors', label: 'Connectors', hint: 'Folders the agent may use (Ctrl+6)' },
+  { id: 'settings', label: 'Settings', hint: 'Theme, secrets and version (Ctrl+7)' },
 ];
 
 /** The app's main navigation: a narrow bar of sections, like a taskbar. */

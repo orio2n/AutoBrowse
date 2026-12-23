@@ -41,6 +41,16 @@ export function automationsPath(): string {
   return join(dataDir(), 'automations.json');
 }
 
+/** The CSV rows automations run for, and their results, one file per automation. */
+export function automationTablesDir(): string {
+  return join(dataDir(), 'automation-tables');
+}
+
+/** Folders the user lets the agent use. */
+export function connectorsPath(): string {
+  return join(dataDir(), 'connectors.json');
+}
+
 /** API keys of cloud providers, encrypted with the OS key store. */
 export function providerKeysPath(): string {
   return join(dataDir(), 'provider-keys.json');
@@ -58,4 +68,13 @@ export function secretsPath(): string {
 
 export function secretValuesPath(): string {
   return join(dataDir(), 'secret-values.json');
+}
+
+/** Sites and logins of the user's accounts; their passwords are in `account-passwords.json`, encrypted. */
+export function accountsPath(): string {
+  return join(dataDir(), 'accounts.json');
+}
+
+export function accountPasswordsPath(): string {
+  return join(dataDir(), 'account-passwords.json');
 }

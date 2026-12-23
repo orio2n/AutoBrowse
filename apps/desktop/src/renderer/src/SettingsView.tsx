@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { AppInfo, Preferences, SecretView, ThemeChoice } from '../../shared/ipc';
 import { api } from './api';
+import { readable } from './errors';
 
 const THEMES: { id: ThemeChoice; label: string }[] = [
   { id: 'system', label: 'System' },
@@ -127,11 +128,6 @@ export function SettingsView() {
   );
 }
 
-/** Error text from a rejected IPC call, without Electron's prefix. */
-function readable(error: unknown): string {
-  return String(error).replace(/^Error: (Error invoking remote method '[^']+': )?(Error: )?/, '');
-}
-
 /** Settings → Secrets: passwords the agent types without the model ever seeing them. */
 function Secrets() {
   const [available, setAvailable] = useState(true);
@@ -157,10 +153,11 @@ function Secrets() {
     <section>
       <h3>Secrets</h3>
       <p className="hint">
-        Passwords and codes for the agent to type. Write <code>{'{{secret:name}}'}</code> in a goal:
-        the model only sees that placeholder, the value is typed into the page only on the site you
-        set, and a page that shows it is masked before the model or the history see it. Values are
-        encrypted with your system's key store and never shown again.
+        Codes and other values for the agent to type. To sign in to a site, add it in Accounts
+        instead. Write <code>{'{{secret:name}}'}</code> in a goal: the model only sees that
+        placeholder, the value is typed into the page only on the site you set, and a page that
+        shows it is masked before the model or the history see it. Values are encrypted with your
+        system's key store and never shown again.
       </p>
       {!available && (
         <p className="error-text">

@@ -1,8 +1,18 @@
-import type { Plan, RunStatus } from '@autobrowse/agent';
+import {
+  fillVariables,
+  unusedVariables,
+  variableNames,
+  withValues,
+  withVariables,
+  type Plan,
+  type Recording,
+  type RunStatus,
+} from '@autobrowse/agent';
 import { errorMessage } from '@autobrowse/shared';
 import type { AutomationView, RunGoalOptions, WorkflowNode, WorkflowRunView } from '../shared/ipc';
 import { nextRun } from './schedule';
 import type { AutomationStore } from './store';
+import { rowValues, summarizeTable, type TableStore } from './table';
 
 /**
  * Workflows (M4): an automation's blocks run one after another, one workflow at a time, and a
@@ -10,13 +20,19 @@ import type { AutomationStore } from './store';
  * is closed). Scheduled runs never approve a gate by themselves: the run waits for the user.
  */
 
+/** How a run ended. With `recording`: what to replay next time, and what was corrected in it. */
+export interface AgentRunOutcome {
+  status: RunStatus;
+  message: string;
+  sessionId?: string;
+  recording?: Recording;
+  changes?: string[];
+}
+
 /** What the engine needs from the agent runner. */
 export interface WorkflowAgent {
   readonly running: boolean;
-  run(
-    goal: string,
-    options: RunGoalOptions,
-  ): Promise<{ status: RunStatus; message: string; sessionId?: string }>;
+  run(goal: string, options: RunGoalOptions): Promise<AgentRunOutcome>;
   plan(goal: string): Promise<Plan>;
   stop(): void;
 }
@@ -37,14 +53,21 @@ const STATUS_TEXT: Record<WorkflowRunView['status'], string> = {
   skipped: 'stopped by a condition',
 };
 
-/** `{{previous}}`: the previous run's result; `{{today}}` and `{{now}}`: the local date and time. */
-export function fillTemplate(text: string, previous: string | undefined, now = new Date()): string {
+type Values = Record<string, string>;
+
+/**
+ * `{{previous}}`: the previous run's result; `{{today}}` and `{{now}}`: the local date and time;
+ * then the columns of the row it runs for.
+ */
+function valuesFor(previous: string | undefined, row: Values, now = new Date()): Values {
   const pad = (n: number) => String(n).padStart(2, '0');
   const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  return text
-    .replace(/\{\{\s*previous\s*\}\}/g, previous ?? '')
-    .replace(/\{\{\s*today\s*\}\}/g, today)
-    .replace(/\{\{\s*now\s*\}\}/g, `${pad(now.getHours())}:${pad(now.getMinutes())}`);
+  return {
+    previous: previous ?? '',
+    today,
+    now: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
+    ...row,
+  };
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -62,8 +85,11 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** For an automation with a table: every row, or only those not done yet. */
+export type RowChoice = 'all' | 'left';
+
 export class WorkflowEngine {
-  private queue: { id: string; trigger: RunTrigger }[] = [];
+  private queue: { id: string; trigger: RunTrigger; rows: RowChoice }[] = [];
   private current: { id: string; controller: AbortController } | null = null;
   /** The loop that works through the queue, while there is one. */
   private pumping: Promise<void> | null = null;
@@ -72,14 +98,14 @@ export class WorkflowEngine {
     private readonly store: AutomationStore,
     private readonly agent: WorkflowAgent,
     private readonly host: WorkflowHost,
-    private readonly options: { idlePollMs?: number; now?: () => Date } = {},
+    private readonly options: { idlePollMs?: number; now?: () => Date; tables?: TableStore } = {},
   ) {}
 
   /** Run an automation now, or after the one in progress. */
-  enqueue(id: string, trigger: RunTrigger): void {
+  enqueue(id: string, trigger: RunTrigger, rows: RowChoice = 'all'): void {
     if (this.current?.id === id || this.queue.some((q) => q.id === id)) return;
     if (!this.store.get(id)) return;
-    this.queue.push({ id, trigger });
+    this.queue.push({ id, trigger, rows });
     this.store.setRuntime(id, { queued: true });
     this.pumping ??= this.pump().finally(() => {
       this.pumping = null;
@@ -113,7 +139,7 @@ export class WorkflowEngine {
       this.current = { id: next.id, controller };
       let run: WorkflowRunView;
       try {
-        run = await this.runWorkflow(automation, next.trigger, controller.signal);
+        run = await this.runAll(automation, next.trigger, next.rows, controller.signal);
       } catch (error) {
         run = this.result(next.trigger, 'error', errorMessage(error), []);
       } finally {
@@ -142,18 +168,78 @@ export class WorkflowEngine {
     };
   }
 
+  /** Run the blocks once, or once per row of the automation's table. A failed row stops no other. */
+  private async runAll(
+    automation: AutomationView,
+    trigger: RunTrigger,
+    choice: RowChoice,
+    signal: AbortSignal,
+  ): Promise<WorkflowRunView> {
+    const recordings = new Map<string, Recording>();
+    const { tables } = this.options;
+    const table = automation.table ? tables?.get(automation.id) : null;
+    if (!table || !tables) return this.runWorkflow(automation, trigger, signal, {}, recordings);
+
+    if (choice === 'all') table.rows = table.rows.map(({ values }) => ({ values }));
+    const sessionIds: string[] = [];
+    const save = () => {
+      tables.save(automation.id, table);
+      this.store.setTable(automation.id, summarizeTable(table));
+    };
+    save();
+    for (const [index, row] of table.rows.entries()) {
+      if (row.status === 'done') continue;
+      if (signal.aborted) break;
+      const run = await this.runWorkflow(
+        automation,
+        trigger,
+        signal,
+        rowValues(table, row),
+        recordings,
+        index,
+      );
+      sessionIds.push(...run.sessionIds);
+      // Stopped by the user in the middle: this row still has to be done.
+      if (signal.aborted) break;
+      row.status = run.status;
+      row.result = run.message;
+      row.at = run.at;
+      save();
+      if (run.status === 'stopped') break;
+    }
+    const { total, done, failed } = summarizeTable(table);
+    const left = total - done - failed;
+    return this.result(
+      trigger,
+      done === total ? 'done' : left > 0 ? 'stopped' : 'failed',
+      [
+        `${done} of ${total} rows done`,
+        ...(failed > 0 ? [`${failed} did not work`] : []),
+        ...(left > 0 ? [`${left} not run`] : []),
+      ].join(', '),
+      sessionIds.slice(-20),
+    );
+  }
+
   private async runWorkflow(
     automation: AutomationView,
     trigger: RunTrigger,
     signal: AbortSignal,
+    row: Values,
+    /** Recordings made during this run, for its next rows. */
+    recordings: Map<string, Recording>,
+    rowIndex?: number,
   ): Promise<WorkflowRunView> {
     const sessionIds: string[] = [];
-    let previous: { status: RunStatus; message: string; sessionId?: string } | undefined;
+    let previous: AgentRunOutcome | undefined;
     const nodes = automation.workflow.nodes;
 
     for (let index = 0; index < nodes.length; index++) {
       if (signal.aborted) return this.result(trigger, 'stopped', 'Stopped by the user', sessionIds);
-      this.store.setRuntime(automation.id, { runningNode: index });
+      this.store.setRuntime(automation.id, {
+        runningNode: index,
+        ...(rowIndex === undefined ? {} : { runningRow: rowIndex }),
+      });
       const node = nodes[index]!;
       switch (node.kind) {
         case 'run': {
@@ -162,7 +248,10 @@ export class WorkflowEngine {
             await sleep(this.options.idlePollMs ?? 1000, signal);
           }
           if (signal.aborted) break;
-          previous = await this.runNode(automation, node, previous?.message);
+          previous = await this.runNode(automation, node, previous?.message, row, recordings, {
+            // A schedule or a table goes on without the user: a stuck run ends, and the next starts.
+            askWhenStuck: trigger === 'manual' && rowIndex === undefined,
+          });
           if (previous.sessionId) sessionIds.push(previous.sessionId);
           if (signal.aborted || previous.status === 'stopped') {
             return this.result(trigger, 'stopped', previous.message, sessionIds);
@@ -205,7 +294,8 @@ export class WorkflowEngine {
         case 'notify':
           this.host.notify(
             automation.name,
-            fillTemplate(node.message, previous?.message, this.options.now?.()) || 'Done',
+            fillVariables(node.message, valuesFor(previous?.message, row, this.options.now?.())) ||
+              'Done',
           );
           break;
       }
@@ -219,21 +309,80 @@ export class WorkflowEngine {
     automation: AutomationView,
     node: Extract<WorkflowNode, { kind: 'run' }>,
     previous: string | undefined,
-  ): Promise<{ status: RunStatus; message: string; sessionId?: string }> {
-    const goal = fillTemplate(node.goal, previous, this.options.now?.());
-    let plan: Plan | undefined;
+    row: Values,
+    recordings: Map<string, Recording>,
+    asking: { askWhenStuck: boolean },
+  ): Promise<AgentRunOutcome> {
+    const values = valuesFor(previous, row, this.options.now?.());
+    const goal = fillVariables(node.goal, values);
+    const startUrl = node.startUrl ? fillVariables(node.startUrl, values) : undefined;
+    const unknown = variableNames(`${node.goal} ${node.startUrl ?? ''}`).filter(
+      (name) => !Object.keys(values).some((v) => v.toLowerCase() === name.toLowerCase()),
+    );
+    if (unknown.length > 0) {
+      return { status: 'error', message: `There is no column named "${unknown[0]}"` };
+    }
+    // Only the values this goal uses: another column may hold a word that a button also has.
+    const used = Object.fromEntries(
+      variableNames(node.goal).map((name) => [
+        name,
+        Object.entries(values).find(([v]) => v.toLowerCase() === name.toLowerCase())![1],
+      ]),
+    );
+    const known = recordings.get(node.id) ?? node.recording;
+    const recording = known && canReplay(known, node.goal) ? known : undefined;
     try {
-      if (node.mode === 'saved' && node.plan) plan = { goal, ...node.plan };
-      else if (node.mode === 'plan') plan = await this.agent.plan(goal);
-      return await this.agent.run(goal, {
+      const base = {
         automationId: automation.id,
-        ...(node.startUrl ? { startUrl: node.startUrl } : {}),
-        ...(plan ? { plan } : {}),
-      });
+        ...asking,
+        ...(startUrl ? { startUrl } : {}),
+      };
+      if (node.mode === 'replay' && recording) {
+        const outcome = await this.agent.run(goal, {
+          ...base,
+          recording: { ...withValues(recording, used), goal },
+        });
+        if (outcome.recording && outcome.status === 'done') {
+          this.keep(automation, node, outcome.recording, used, recordings, outcome.changes ?? []);
+        }
+        return outcome;
+      }
+      let plan: Plan | undefined;
+      if (node.mode === 'saved' && node.plan) plan = { ...node.plan, goal };
+      else if (node.mode === 'plan') plan = await this.agent.plan(goal);
+      const outcome = await this.agent.run(goal, { ...base, ...(plan ? { plan } : {}) });
+      if (outcome.recording && outcome.status === 'done') {
+        this.keep(automation, node, outcome.recording, used, recordings, []);
+      }
+      return outcome;
     } catch (error) {
       return { status: 'error', message: errorMessage(error) };
     }
   }
+
+  /**
+   * Use what a run did for the next rows of the same run, and propose it for the next runs. It is
+   * saved only once the user accepts it.
+   */
+  private keep(
+    automation: AutomationView,
+    node: Extract<WorkflowNode, { kind: 'run' }>,
+    made: Recording,
+    values: Values,
+    recordings: Map<string, Recording>,
+    changes: string[],
+  ): void {
+    const recording = { ...withVariables(made, values), goal: node.goal };
+    if (!canReplay(recording, node.goal)) return;
+    if (node.mode === 'replay') recordings.set(node.id, recording);
+    else if (recording.choice) return;
+    this.store.propose(automation.id, { nodeId: node.id, recording, changes });
+  }
+}
+
+/** A recording fits the goal as it is written now, and every value of the goal is used in it. */
+function canReplay(recording: Recording, goal: string): boolean {
+  return recording.goal === goal && unusedVariables(recording).length === 0;
 }
 
 /** Runs that are late by more than this (the computer slept, the app was closed) are missed. */

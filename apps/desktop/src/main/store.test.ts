@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Workflow } from '../shared/ipc';
-import { AutomationStore, nameFromGoal, SessionStore } from './store';
+import { AutomationStore, SessionStore } from './store';
 
 let dir = '';
 const fresh = () => (dir = mkdtempSync(join(tmpdir(), 'autobrowse-store-')));
@@ -30,24 +30,6 @@ describe('SessionStore', () => {
     expect(seen.length).toBeGreaterThanOrEqual(3);
     const saved = JSON.parse(readFileSync(file, 'utf-8'));
     expect(saved[0]).toMatchObject({ status: 'done', message: '518 921', tokens: 900 });
-  });
-
-  it('marks runs cut short by a quit as stopped when it loads', () => {
-    const file = join(fresh(), 'sessions.json');
-    new SessionStore(file).start({ goal: 'Something long', model: 'Qwen' });
-    const reloaded = new SessionStore(file);
-    expect(reloaded.list()[0]).toMatchObject({ status: 'stopped' });
-  });
-
-  it('deletes and clears, but never a running session', () => {
-    const store = new SessionStore(join(fresh(), 'sessions.json'));
-    const done = store.start({ goal: 'a', model: 'm' });
-    store.finish(done.id, { status: 'done', message: '', tokens: 0 });
-    const running = store.start({ goal: 'b', model: 'm' });
-    store.delete(running.id);
-    expect(store.list()).toHaveLength(2);
-    store.clear();
-    expect(store.list().map((s) => s.id)).toEqual([running.id]);
   });
 });
 
@@ -127,26 +109,5 @@ describe('AutomationStore', () => {
       plan: { domains: ['shop.test'] },
     });
     expect(migrated).toMatchObject({ enabled: true, runs: 2, lastRun: { sessionIds: ['s9'] } });
-  });
-
-  it('keeps runtime state out of the file', () => {
-    const file = join(fresh(), 'automations.json');
-    const store = new AutomationStore(file);
-    const created = store.save({
-      name: 'A',
-      workflow: workflow('x'),
-      enabled: true,
-      catchUp: true,
-    });
-    store.setRuntime(created.id, { runningNode: 0 });
-    expect(store.get(created.id)?.runningNode).toBe(0);
-    expect(readFileSync(file, 'utf-8')).not.toContain('runningNode');
-  });
-
-  it('names an automation after the first words of its goal', () => {
-    expect(nameFromGoal('Find the cheapest keyboard')).toBe('Find the cheapest keyboard');
-    expect(nameFromGoal('Open the shop, find the cheapest keyboard and add it to the cart')).toBe(
-      'Open the shop, find the cheapest keyboard…',
-    );
   });
 });

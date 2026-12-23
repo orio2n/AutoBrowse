@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import {
   CLOUD_PROVIDERS,
   detectLocalServers,
+  normalizeServerUrl,
   OpenAICompatibleProvider,
   PROVIDER_PRESETS,
   type CloudProviderId,
@@ -35,6 +36,7 @@ import type {
   ModelsState,
   RemoteProviderInput,
   RemoteProviderView,
+  ServerProbeView,
 } from '../shared/ipc';
 import type { EncryptedStore } from './vault';
 
@@ -217,6 +219,7 @@ export class ModelService {
       catalog,
       others,
       servers: this.servers,
+      knownServers: PROVIDER_PRESETS.map(({ id, label, baseUrl }) => ({ id, label, baseUrl })),
       active: this.active,
       device: this.device(),
       providers: (this.settings.providers ?? []).map((p) => this.providerView(p)),
@@ -391,19 +394,10 @@ export class ModelService {
   async saveProvider(input: RemoteProviderInput): Promise<RemoteProviderView> {
     const preset = CLOUD_PROVIDERS.find((p) => p.id === input.preset);
     if (!preset) throw new Error('Unknown provider');
-    const baseUrl = (preset.id === 'custom' ? input.baseUrl : input.baseUrl || preset.baseUrl)
-      ?.trim()
-      .replace(/\/+$/, '');
-    if (!baseUrl) throw new Error('Type the server address, for example http://localhost:8000/v1');
-    let url: URL;
-    try {
-      url = new URL(baseUrl);
-    } catch {
-      throw new Error(`"${baseUrl}" is not a valid address`);
-    }
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-      throw new Error('The address must start with https:// or http://');
-    }
+    const baseUrl = normalizeServerUrl(
+      preset.id === 'custom' ? (input.baseUrl ?? '') : input.baseUrl || preset.baseUrl,
+    );
+    const url = new URL(baseUrl);
     if (url.protocol === 'http:' && preset.id !== 'custom') {
       throw new Error('Cloud providers must use https://');
     }
@@ -427,6 +421,20 @@ export class ModelService {
       await this.use(this.active.choice);
     }
     return this.providerView(config);
+  }
+
+  /** Ask an address for its models without adding it. */
+  async probeServer(address: string, apiKey?: string): Promise<ServerProbeView> {
+    const baseUrl = normalizeServerUrl(address);
+    const client = new OpenAICompatibleProvider({
+      label: 'Server',
+      baseUrl,
+      model: '',
+      timeoutMs: 8_000,
+      ...(apiKey ? { apiKey } : {}),
+    });
+    const models = (await client.listModels()).map((m) => m.id).filter((m) => !NOT_CHAT.test(m));
+    return { baseUrl, models: models.sort((a, b) => a.localeCompare(b)) };
   }
 
   async removeProvider(id: string): Promise<void> {
@@ -536,6 +544,7 @@ export class ModelService {
       baseUrl: config.baseUrl,
       hasKey: this.keys.has(config.id),
       models: config.models,
+      local: isLocalUrl(config.baseUrl),
       ...(config.lastModel ? { lastModel: config.lastModel } : {}),
       ...(error ? { error } : {}),
       ...(preset?.keyUrl ? { keyUrl: preset.keyUrl } : {}),

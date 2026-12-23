@@ -1,16 +1,31 @@
 import type { Gate } from '@autobrowse/agent';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { AgentEventView, AgentRequest, DexterView, ModelsState } from '../../shared/ipc';
+import type {
+  AgentEventView,
+  AgentRequest,
+  ConnectorView,
+  DexterView,
+  ModelsState,
+} from '../../shared/ipc';
 import { api } from './api';
 import { formatBytes } from './format';
 import { PlanCard, type PlanDraft } from './PlanCard';
 
 /** How Run works: plan then run, plan and let the user review it, or run the goal directly. */
-type RunMode = 'plan' | 'review' | 'direct';
+type RunMode = 'live' | 'plan' | 'review' | 'direct';
 const RUN_MODES: { id: RunMode; label: string; hint: string }[] = [
+  {
+    id: 'direct',
+    label: 'Run directly',
+    hint: 'No plan: the fastest',
+  },
+  {
+    id: 'live',
+    label: 'Plan as it goes',
+    hint: 'Experimental and slower: each step is written from what the page shows',
+  },
   { id: 'plan', label: 'Plan, then run', hint: 'The goal becomes steps you can watch and fix' },
   { id: 'review', label: 'Review the plan first', hint: 'Edit the steps before they run' },
-  { id: 'direct', label: 'Run directly', hint: 'No plan: fastest for one-step goals' },
 ];
 const MODE_KEY = 'autobrowse.run-mode';
 
@@ -21,6 +36,9 @@ const GATE_TITLES: Record<Gate['kind'], string> = {
   'off-allowlist': 'This leaves the allowed sites',
   consent: 'This accepts cookies',
   secret: 'This types a secret',
+  'sign-in': 'Sign in with your account?',
+  upload: 'Send these files?',
+  'read-file': 'Let the model read this file?',
 };
 
 /** A goal that seems to carry a password in clear, rather than a {{secret:name}} placeholder. */
@@ -115,7 +133,18 @@ function reduce(entries: Entry[], event: AgentEventView): Entry[] {
           ...(event.planStep !== undefined ? { planStep: event.planStep } : {}),
         },
       ];
+    case 'plan-add': {
+      // The step's name, for the divider above its first action.
+      const current = runKey(entries);
+      return entries.map((e) => {
+        if (e.kind !== 'start' || e.key !== current) return e;
+        const plan = [...(e.plan ?? [])];
+        plan[event.index] = event.step.instruction;
+        return { ...e, plan };
+      });
+    }
     case 'plan-step':
+    case 'plan-checks':
     case 'paused':
       return entries;
     case 'decision':
@@ -174,19 +203,27 @@ export function AgentPanel({
   models,
   onOpenModels,
   onOpenAutomations,
+  onOpenAccounts,
   onOpenSettings,
+  onOpenConnectors,
+  draft,
 }: {
   models: ModelsState | null;
   onOpenModels: () => void;
   onOpenAutomations: () => void;
+  onOpenAccounts: () => void;
   onOpenSettings: () => void;
+  onOpenConnectors: () => void;
+  /** Text to put in the goal box, from another section. */
+  draft: { text: string } | null;
 }) {
   const [goal, setGoal] = useState('');
+  const [connectors, setConnectors] = useState<ConnectorView[]>([]);
   const [running, setRunning] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [dexter, setDexter] = useState<DexterView | null>(null);
   const [mode, setMode] = useState<RunMode>(
-    () => (localStorage.getItem(MODE_KEY) as RunMode | null) ?? 'plan',
+    () => (localStorage.getItem(MODE_KEY) as RunMode | null) ?? 'direct',
   );
   const [plan, setPlan] = useState<PlanDraft | null>(null);
   const [planGoal, setPlanGoal] = useState('');
@@ -201,6 +238,17 @@ export function AgentPanel({
     void api.dexterState().then((s) => setDexter((current) => current ?? s));
     return unsubscribe;
   }, []);
+
+  useEffect(() => {
+    void api.connectors().then(setConnectors);
+    return api.onConnectorsChanged(setConnectors);
+  }, []);
+
+  useEffect(() => {
+    if (!draft) return;
+    setGoal(draft.text);
+    goalBox.current?.focus();
+  }, [draft]);
 
   // Escape stops a run from anywhere in the panel, like the Stop button.
   useEffect(() => {
@@ -226,6 +274,7 @@ export function AgentPanel({
                 current ?? {
                   steps: started.steps.map((s) => ({ ...s, status: 'pending' })),
                   domains: started.domains,
+                  ...(started.live ? { live: true } : {}),
                 },
             );
           }
@@ -248,6 +297,19 @@ export function AgentPanel({
                   ),
                 }
               : current,
+          );
+        }
+        if (event.type === 'plan-add') {
+          setPlan((current) => {
+            if (!current) return current;
+            const steps = [...current.steps];
+            steps[event.index] = { ...event.step, status: 'pending' };
+            return { ...current, steps };
+          });
+        }
+        if (event.type === 'plan-checks') {
+          setPlan((current) =>
+            current ? { ...current, checks: event.checks, domains: event.domains } : current,
           );
         }
         if (event.type === 'paused') setPaused(event.paused);
@@ -277,7 +339,12 @@ export function AgentPanel({
   const startPlan = async (draft: PlanDraft, forGoal: string, fromStep = 0) => {
     const reset: PlanDraft = {
       ...draft,
-      steps: draft.steps.map((s, i) =>
+      ...(draft.checks ? { checks: draft.checks.map((c) => ({ text: c.text, done: false })) } : {}),
+      // Wrong turns of a live plan are not taken again, unless the user edited them.
+      steps: (draft.live
+        ? draft.steps.filter((s, i) => i < fromStep || s.status !== 'failed')
+        : draft.steps
+      ).map((s, i) =>
         i < fromStep ? s : { instruction: s.instruction, expect: s.expect, status: 'pending' },
       ),
     };
@@ -289,6 +356,9 @@ export function AgentPanel({
           goal: forGoal,
           steps: reset.steps.map((s) => ({ instruction: s.instruction, expect: s.expect })),
           domains: reset.domains,
+          ...(reset.live
+            ? { live: true, ...(reset.checks ? { checks: reset.checks.map((c) => c.text) } : {}) }
+            : {}),
         },
         ...(fromStep > 0
           ? {
@@ -314,6 +384,11 @@ export function AgentPanel({
       } finally {
         setRunning(false);
       }
+      return;
+    }
+    if (mode === 'live') {
+      setPlanGoal(goal);
+      await startPlan({ steps: [], domains: [], live: true }, goal);
       return;
     }
     setPlanning(true);
@@ -394,11 +469,15 @@ export function AgentPanel({
         {PASSWORD_IN_GOAL.test(goal) && !/\{\{\s*secret:/.test(goal) && (
           <p className="warning small">
             This goal seems to contain a password. It would be sent to the model and kept in
-            Sessions. Store it in{' '}
+            Sessions. To sign in to a site, add it in{' '}
+            <button type="button" className="link" onClick={onOpenAccounts}>
+              Accounts
+            </button>
+            . For another value, store it in{' '}
             <button type="button" className="link" onClick={onOpenSettings}>
               Settings → Secrets
             </button>{' '}
-            and write <code>{'{{secret:name}}'}</code> instead.
+            and write <code>{'{{secret:name}}'}</code>.
           </p>
         )}
         <div className="row">
@@ -418,6 +497,29 @@ export function AgentPanel({
                 ? 'Ctrl+Enter to run. Risky actions ask you first.'
                 : 'Choose a model to start.'}
           </span>
+        </div>
+        <div className="folder-chips" aria-label="Folders for this goal">
+          {connectors
+            .filter((c) => c.enabled && c.available)
+            .map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className="pill"
+                title={`Add the folder to the goal (${c.files} files)`}
+                onClick={() => {
+                  setGoal(
+                    (text) => `${text.trimEnd()}${text.trim() ? ' ' : ''}"${c.name}" folder `,
+                  );
+                  goalBox.current?.focus();
+                }}
+              >
+                📁 {c.name}
+              </button>
+            ))}
+          <button type="button" className="link small" onClick={onOpenConnectors}>
+            + Add a folder
+          </button>
         </div>
         <div className="run-modes" role="radiogroup" aria-label="How to run">
           {RUN_MODES.map((m) => (
@@ -520,8 +622,38 @@ function PlanDivider({ entries, index }: { entries: Entry[]; index: number }) {
   );
 }
 
+function AnswerForm({
+  placeholder,
+  onAnswer,
+}: {
+  placeholder: string;
+  onAnswer: (text: string) => void;
+}) {
+  const [text, setText] = useState('');
+  return (
+    <form
+      className="row"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (text.trim()) onAnswer(text.trim());
+      }}
+    >
+      <input
+        className="grow"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={placeholder}
+        aria-label="Answer"
+        autoFocus
+      />
+      <button type="submit" className="small" disabled={!text.trim()}>
+        Send
+      </button>
+    </form>
+  );
+}
+
 function EntryView({ entry, onOpenAutomations }: { entry: Entry; onOpenAutomations: () => void }) {
-  const [answer, setAnswer] = useState('');
   const [saved, setSaved] = useState<string | null>(null);
   switch (entry.kind) {
     case 'start':
@@ -581,7 +713,7 @@ function EntryView({ entry, onOpenAutomations }: { entry: Entry; onOpenAutomatio
             <strong>Step {request.index + 1} did not work</strong>
             <div>{request.message}</div>
             <div className="hint">
-              Try it again, skip it, or stop and edit the step in the plan.
+              Try it again, tell the agent what to do, skip it, or stop and edit the plan.
             </div>
             <div className="row">
               <button type="button" onClick={() => api.answerAgent(request.id, 'retry')}>
@@ -602,31 +734,53 @@ function EntryView({ entry, onOpenAutomations }: { entry: Entry; onOpenAutomatio
                 Stop
               </button>
             </div>
+            <AnswerForm
+              placeholder="Tell the agent, e.g. use the search box"
+              onAnswer={(text) => api.answerAgent(request.id, text)}
+            />
           </div>
         );
       }
       return (
-        <form
+        <div
           className="entry confirm"
-          onSubmit={(e) => {
-            e.preventDefault();
-            api.answerAgent(request.id, answer);
-          }}
+          role="alertdialog"
+          aria-label={request.handoff ? 'Your turn' : 'The agent asks'}
         >
-          <strong>The agent asks</strong>
+          <strong>{request.handoff ? 'Your turn' : 'The agent asks'}</strong>
           <div>{request.question}</div>
-          <div className="row">
-            <input
-              value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
-              aria-label="Answer"
-              autoFocus
-            />
-            <button type="submit" className="small">
-              Send
+          <div className="answers">
+            {request.options?.map((option) => (
+              <button
+                key={option}
+                type="button"
+                className="small"
+                onClick={() => api.answerAgent(request.id, option)}
+              >
+                {option}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="small secondary"
+              onClick={() => api.answerAgent(request.id, null)}
+            >
+              {request.decline ?? 'Decide for me'}
             </button>
           </div>
-        </form>
+          {!request.handoff && (
+            <>
+              <AnswerForm
+                placeholder={request.options?.length ? 'Or type another answer' : 'Your answer'}
+                onAnswer={(text) => api.answerAgent(request.id, text)}
+              />
+              <div className="hint small">
+                The model reads your answer: do not type a password here. You can also act in the
+                browser yourself.
+              </div>
+            </>
+          )}
+        </div>
       );
     }
     case 'end':

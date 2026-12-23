@@ -208,6 +208,16 @@ export function SessionsView({
             {selected.plan && (
               <>
                 <div className="label">Plan</div>
+                {selected.plan.checks && (
+                  <ul className="plan-checks" aria-label="To achieve">
+                    {selected.plan.checks.map((check) => (
+                      <li key={check.text} className={check.done ? 'done' : ''}>
+                        <span className="plan-status">{check.done ? '☑' : '☐'}</span>
+                        {check.text}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <ol className="plan-steps">
                   {selected.plan.steps.map((step, i) => (
                     <li key={i} className={`plan-step ${step.status}`}>

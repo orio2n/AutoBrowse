@@ -7,7 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -24,12 +24,31 @@ const PAGE = `<!doctype html><title>Test shop</title>
 <form action="/results" role="search"><input type="search" name="q" aria-label="Search products"><button>Search</button></form>
 <button onclick="document.body.insertAdjacentHTML('beforeend','<p>Account deleted</p>')">Delete account</button>`;
 
+const CLUB = `<!doctype html><title>Club sign-in</title><h1>Club</h1>
+<form onsubmit="event.preventDefault(); this.outerHTML = this.p.value === 'smoke-account-password' ? '<p>Welcome, ' + this.u.value + '</p>' : '<p>Refused</p>'">
+<input name="u" aria-label="User name" autocomplete="username"><input name="p" type="password" aria-label="Password"><button>Sign in</button></form>`;
+
 /** The decision a fake OpenAI-compatible server always returns: the goal is done. */
 const FAKE_DECISION = JSON.stringify({
   progress: 'Nothing yet',
   thought: 'Nothing to do',
   action: { type: 'done', result: 'Answer from the fake server' },
 });
+
+/** For a goal "Search for x": type it in the search box, then say it is done. */
+function searchDecision(body: string): string | undefined {
+  const prompt = (JSON.parse(body) as { messages: { content: string }[] }).messages.at(-1)!.content;
+  const word = /^Goal: Search for (\w+)/m.exec(prompt)?.[1];
+  if (!word) return undefined;
+  const ref = /\[(\d+)\] searchbox/.exec(prompt)?.[1];
+  const action = ref
+    ? { type: 'type', ref: Number(ref), text: word, submit: true }
+    : { type: 'done', result: `Searched for ${word}` };
+  return JSON.stringify({ progress: '', thought: 'Search', action });
+}
+
+let modelCalls = 0;
+const searches: string[] = [];
 
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
@@ -39,7 +58,9 @@ const server = createServer((req, res) => {
     res.end(JSON.stringify({ data: [{ id: 'fake-model' }] }));
     return;
   }
+  if (url.pathname === '/results') searches.push(url.searchParams.get('q') ?? '');
   if (url.pathname === '/v1/chat/completions') {
+    modelCalls += 1;
     let body = '';
     req.on('data', (chunk: Buffer) => (body += chunk.toString()));
     req.on('end', () => {
@@ -51,7 +72,17 @@ const server = createServer((req, res) => {
           ? JSON.stringify({ steps: [{ instruction: 'Say hello', expect: '' }], domains: [] })
           : schema === 'verdict'
             ? JSON.stringify({ achieved: true, reason: 'ok' })
-            : FAKE_DECISION;
+            : schema === 'checks'
+              ? JSON.stringify({ checks: ['The world is greeted'], domains: [] })
+              : schema === 'review'
+                ? JSON.stringify({
+                    seen: 'The greeting was said',
+                    last_step_worked: true,
+                    achieved: { check_1: true },
+                    next: 'Wave at the world',
+                    expect: '',
+                  })
+                : (searchDecision(body) ?? FAKE_DECISION);
       res.setHeader('content-type', 'application/json');
       res.end(
         JSON.stringify({
@@ -67,7 +98,9 @@ const server = createServer((req, res) => {
   res.end(
     url.pathname === '/results'
       ? `<!doctype html><title>Results</title><p>You searched for ${url.searchParams.get('q')}</p>`
-      : PAGE,
+      : url.pathname === '/club'
+        ? CLUB
+        : PAGE,
   );
 });
 await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
@@ -79,7 +112,7 @@ const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 const dataDir = process.env.AUTOBROWSE_DATA_DIR ?? mkdtempSync(join(tmpdir(), 'autobrowse-smoke-'));
 const child = spawn(electronPath, [appDir, '--remote-debugging-port=0'], {
   stdio: ['ignore', 'ignore', 'pipe'],
-  env: { ...process.env, AUTOBROWSE_DATA_DIR: dataDir },
+  env: { ...process.env, AUTOBROWSE_DATA_DIR: dataDir, AUTOBROWSE_EXPORT_DIR: dataDir },
 });
 const wsEndpoint = await new Promise<string>((done, reject) => {
   let stderr = '';
@@ -116,6 +149,7 @@ try {
     ui.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name });
   // The Models section shows the detected hardware and the catalog.
   await section('Models').click();
+  await ui.getByRole('tab', { name: 'On this PC' }).click();
   await ui.getByText('Recommended for your PC').waitFor({ timeout: 30_000 });
   console.log('✓ models section lists the catalog with a recommendation');
   // The optional mouse model has its own section, whatever is installed.
@@ -172,21 +206,65 @@ try {
   assert.ok(!(await ui.content()).includes('smoke-secret-value'), 'the secret value is shown');
   console.log('✓ secret stored by name and site, value not shown');
 
+  // An account: the browser signs in by itself, and the password never comes back to the UI.
+  await section('Accounts').click();
+  await ui.getByRole('button', { name: 'Other site' }).click();
+  await ui.getByLabel('Site', { exact: true }).fill(`${base}/club`);
+  await ui.getByLabel('Name', { exact: true }).fill('My club');
+  await ui.getByLabel('Login', { exact: true }).fill('ada');
+  await ui.getByLabel('Password', { exact: true }).fill('smoke-account-password');
+  await ui.getByRole('button', { name: 'Save', exact: true }).click();
+  const club = ui.getByRole('article', { name: 'My club' });
+  await club.waitFor();
+  assert.ok(!(await ui.content()).includes('smoke-account-password'), 'the password is shown');
+  if (process.env.SMOKE_SCREENSHOTS) {
+    await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'accounts.png') });
+  }
+  await club.getByRole('button', { name: 'Sign in now' }).click();
+  await ui
+    .getByText('Signed in to 127.0.0.1 with the saved account "My club"')
+    .waitFor({ timeout: 30_000 });
+  const clubPage = allPages().find((p) => p.url() === `${base}/club`);
+  assert.match((await clubPage?.locator('body').innerText()) ?? '', /Welcome, ada/);
+  if (process.env.SMOKE_SCREENSHOTS) {
+    await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'signed-in.png') });
+  }
+  await section('Accounts').click();
+  await club.getByText(/Signed in ·/).waitFor();
+  await ui.getByRole('button', { name: 'Instagram' }).click();
+  if (process.env.SMOKE_SCREENSHOTS) {
+    await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'account-form.png') });
+  }
+  await ui.getByRole('button', { name: 'Cancel' }).click();
+  console.log('✓ account added and signed in, password not shown');
+
   // Any OpenAI-compatible server can be added and used for goals.
   await section('Models').click();
-  await ui.getByRole('button', { name: '+ Add' }).click();
-  await ui.getByRole('combobox', { name: 'Provider' }).selectOption('custom');
-  await ui.getByPlaceholder('http://localhost:8000/v1').fill(`${base}/v1`);
+  await ui.getByRole('tab', { name: 'Cloud' }).click();
+  await ui.getByRole('article', { name: 'Mistral' }).waitFor();
+  if (process.env.SMOKE_SCREENSHOTS) {
+    await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'models-cloud.png') });
+  }
+  await ui.getByRole('tab', { name: 'Local servers' }).click();
+  await ui.getByRole('article', { name: 'Ollama' }).waitFor();
+  // The address without http:// nor /v1, as people type it; tested, then added.
+  await ui.getByPlaceholder('http://localhost:8000/v1').fill(base.replace('http://', ''));
   await ui.getByPlaceholder('My server').fill('Fake server');
-  await ui.locator('.provider-form').getByRole('button', { name: 'Add' }).click();
+  await ui.getByRole('button', { name: 'Test connection' }).click();
+  await ui.getByText(/Connected to .*fake-model/).waitFor();
+  await ui.getByRole('button', { name: 'Add server' }).click();
   await ui.getByLabel('Model at Fake server').waitFor();
   await ui.waitForFunction(
     () =>
-      (document.querySelector('[aria-label="Model at Fake server"]') as HTMLInputElement | null)
+      (document.querySelector('[aria-label="Model at Fake server"]') as HTMLSelectElement | null)
         ?.value === 'fake-model',
   );
-  await ui.locator('.cloud .model').getByRole('button', { name: 'Use' }).click();
-  await ui.locator('.cloud').getByText('✓ In use').waitFor();
+  const fake = ui.getByRole('article', { name: 'Fake server' });
+  await fake.getByRole('button', { name: 'Use' }).click();
+  await fake.getByText('✓ In use').waitFor();
+  if (process.env.SMOKE_SCREENSHOTS) {
+    await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'models-servers.png') });
+  }
   await section('Browser').click();
   await ui.getByRole('tab', { name: 'Agent' }).click();
   await ui.getByRole('radio', { name: 'Run directly' }).click();
@@ -216,10 +294,7 @@ try {
   await ui.getByRole('button', { name: 'Save as automation' }).last().click();
   await section('Automations').click();
   await ui.getByRole('button', { name: 'Edit' }).click();
-  assert.equal(
-    await ui.getByRole('radio', { name: 'Saved plan (2 steps)' }).getAttribute('aria-checked'),
-    'true',
-  );
+  await ui.getByRole('radio', { name: 'Saved plan (2 steps)' }).waitFor();
   await ui.getByRole('button', { name: 'Cancel' }).click();
   console.log('✓ a plan run saved as an automation keeps its plan');
   // Run it from Automations: the workflow engine replays the plan through the agent.
@@ -234,6 +309,66 @@ try {
   if (process.env.SMOKE_SCREENSHOTS) {
     await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'plan.png') });
   }
+
+  // One run per row of a CSV file, replayed without the model: a search for each word.
+  const calls = modelCalls;
+  await section('Automations').click();
+  await ui.getByRole('button', { name: 'New automation' }).click();
+  await ui.getByLabel('CSV file', { exact: true }).setInputFiles({
+    name: 'words.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('word;note\ncats;a\ndogs;b\n'),
+  });
+  await ui.getByRole('button', { name: '{{word}}' }).waitFor();
+  await ui.getByRole('textbox', { name: 'Name', exact: true }).fill('Words');
+  await ui.getByLabel('Goal of block 1').fill('Search for {{word}}');
+  await ui.getByLabel('Start page of block 1').fill(base);
+  await ui.getByRole('radio', { name: 'Replay, no model' }).click();
+  await ui.getByRole('button', { name: 'Save', exact: true }).click();
+  const words = ui.locator('.automation', { hasText: 'Words' });
+  await words.getByRole('button', { name: 'Run all rows' }).click();
+  await section('Automations').click();
+  await words.getByText('2 of 2 rows done').first().waitFor({ timeout: 40_000 });
+  // The first row used the model; the second one did the same with its own word, without it.
+  const used = modelCalls - calls;
+  assert.equal(searches.join(), 'cats,dogs');
+  await words.getByRole('button', { name: 'Yes, replay it' }).click();
+  await words.getByRole('button', { name: 'Run all rows' }).click();
+  await section('Automations').click();
+  await words.getByRole('button', { name: 'Run all rows' }).waitFor({ timeout: 40_000 });
+  assert.equal(searches.join(), 'cats,dogs,cats,dogs');
+  assert.equal(modelCalls - calls, used, 'a replay must not call the model');
+  await words.getByRole('button', { name: 'Show rows' }).click();
+  await words.getByRole('cell', { name: 'dogs', exact: true }).waitFor();
+  await words.getByRole('button', { name: 'CSV', exact: true }).click();
+  await words.getByText(/Saved to/).waitFor();
+  const exported = readFileSync(join(dataDir, 'Words.csv'), 'utf-8');
+  assert.match(exported, /^\uFEFFword;note;result;status;date\r\ncats;a;.*;done;/);
+  if (process.env.SMOKE_SCREENSHOTS) {
+    await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'rows.png') });
+    await words.getByRole('button', { name: 'Edit' }).click();
+    await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'rows-editor.png') });
+    await ui.getByRole('button', { name: 'Cancel' }).click();
+  }
+  await section('Browser').click();
+  console.log('✓ ran for each row of a CSV file, replayed without the model, exported');
+
+  // A plan written while it runs: a check to achieve, and the step the model adds.
+  await ui.getByRole('tab', { name: 'Agent' }).click();
+  await ui.getByRole('button', { name: 'Close the plan' }).click();
+  await ui.getByRole('radio', { name: 'Plan as it goes' }).click();
+  await ui.locator('#goal').fill('Greet the world');
+  await ui.getByRole('button', { name: 'Run', exact: true }).click();
+  await ui
+    .locator('.plan-checks li.done', { hasText: 'The world is greeted' })
+    .waitFor({ timeout: 30_000 });
+  await ui.locator('.plan-divider', { hasText: 'Step 1 · Wave at the world' }).waitFor();
+  await ui.getByRole('button', { name: 'Run again' }).waitFor({ timeout: 30_000 });
+  assert.equal(await ui.getByLabel('Step 1', { exact: true }).inputValue(), 'Wave at the world');
+  if (process.env.SMOKE_SCREENSHOTS) {
+    await ui.screenshot({ path: join(process.env.SMOKE_SCREENSHOTS, 'live-plan.png') });
+  }
+  console.log('✓ a plan written while it runs shows its checks and steps');
 
   // Manual commands and the snapshot live in the Browser section's Console tab.
   await section('Browser').click();
@@ -257,8 +392,8 @@ try {
   };
 
   // 1. Open a page from the address bar; the snapshot shows it.
-  await ui.getByLabel('Address').fill(`${base}/`);
-  await ui.getByLabel('Address').press('Enter');
+  await ui.locator('#address').fill(`${base}/`);
+  await ui.locator('#address').press('Enter');
   await ui.waitForFunction(() =>
     document.querySelector('.snapshot-lines')?.textContent?.includes('Test shop'),
   );

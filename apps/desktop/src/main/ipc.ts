@@ -10,9 +10,12 @@ import {
 import { normalizeUrl } from '@autobrowse/browser';
 import { CLOUD_PROVIDERS } from '@autobrowse/inference';
 import { errorMessage } from '@autobrowse/shared';
-import { app, ipcMain, type WebContents } from 'electron';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { app, dialog, ipcMain, type WebContents } from 'electron';
 import {
   IPC,
+  type AccountInput,
   type ActiveModelChoice,
   type ActResult,
   type AppInfo,
@@ -27,14 +30,17 @@ import {
   type RunGoalOptions,
   type SnapshotView,
 } from '../shared/ipc';
+import type { AccountVault } from './accounts';
 import type { AgentRunner } from './agent-runner';
 import type { AutomationBrowser } from './automation-browser';
+import type { ConnectorStore } from './connectors';
 import type { DexterService } from './dexter';
 import type { ModelService } from './models';
 import { dataDir } from './paths';
 import type { PreferencesStore } from './preferences';
 import { scheduleProblem } from './schedule';
 import type { SecretVault } from './secrets';
+import { exportResults, parseTable, readTable, summarizeTable, type TableStore } from './table';
 import type { WorkflowEngine } from './workflows';
 import {
   nameFromGoal,
@@ -57,6 +63,7 @@ const HANDLED_CHANNELS = [
   IPC.loadModel,
   IPC.unloadModel,
   IPC.setDevice,
+  IPC.probeServer,
   IPC.saveProvider,
   IPC.removeProvider,
   IPC.refreshProvider,
@@ -74,6 +81,10 @@ const HANDLED_CHANNELS = [
   IPC.automationsSaveSession,
   IPC.automationsDelete,
   IPC.automationsRun,
+  IPC.automationsTable,
+  IPC.automationsAnswer,
+  IPC.automationsExport,
+  IPC.parseTable,
   IPC.runGoal,
   IPC.planGoal,
   IPC.preferencesGet,
@@ -82,6 +93,14 @@ const HANDLED_CHANNELS = [
   IPC.secretsList,
   IPC.secretsSave,
   IPC.secretsDelete,
+  IPC.accountsList,
+  IPC.accountsSave,
+  IPC.accountsDelete,
+  IPC.accountsSignIn,
+  IPC.connectorsList,
+  IPC.connectorsAddFolder,
+  IPC.connectorsUpdate,
+  IPC.connectorsDelete,
 ];
 const LISTENED_CHANNELS = [
   IPC.setBounds,
@@ -124,6 +143,8 @@ function isSource(value: unknown): value is ModelSourceView {
 /** A start page for an automation: http(s) only, so a saved automation cannot open file:// pages. */
 function readStartUrl(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.trim()) return undefined;
+  // A {{column}} is filled in, then checked, when it runs.
+  if (/\{\{[^{}]+\}\}/.test(value)) return value.trim().slice(0, 500);
   const url = normalizeUrl(value.trim());
   try {
     const { protocol } = new URL(url);
@@ -131,6 +152,16 @@ function readStartUrl(value: unknown): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** Ask where to save a file. Tests set a folder instead, since they cannot use a system dialog. */
+async function chooseSavePath(name: string, kind: 'csv' | 'json'): Promise<string | undefined> {
+  if (process.env.AUTOBROWSE_EXPORT_DIR) return join(process.env.AUTOBROWSE_EXPORT_DIR, name);
+  const { filePath, canceled } = await dialog.showSaveDialog({
+    defaultPath: join(app.getPath('documents'), name),
+    filters: [{ name: kind.toUpperCase(), extensions: [kind] }],
+  });
+  return canceled || !filePath ? undefined : filePath;
 }
 
 function readText(value: unknown, max: number): string | undefined {
@@ -148,13 +179,16 @@ export interface Services {
   agent: AgentRunner;
   preferences: PreferencesStore;
   secrets: SecretVault;
+  accounts: AccountVault;
   workflows: WorkflowEngine;
+  tables: TableStore;
+  connectors: ConnectorStore;
 }
 
 /** Wire the UI to the automation browser, the models and the agent. Call once per window. */
 export function registerIpc(ui: WebContents, services: Services): void {
-  const { browser, models, dexter, sessions, automations, agent, preferences, secrets, workflows } =
-    services;
+  const { browser, models, dexter, sessions, automations, agent, preferences } = services;
+  const { secrets, accounts, workflows, tables, connectors } = services;
   for (const channel of HANDLED_CHANNELS) ipcMain.removeHandler(channel);
   for (const channel of LISTENED_CHANNELS) ipcMain.removeAllListeners(channel);
 
@@ -290,6 +324,48 @@ export function registerIpc(ui: WebContents, services: Services): void {
   ipcMain.handle(IPC.secretsDelete, (event, name: unknown) =>
     fromUi(event) && typeof name === 'string' ? secrets.delete(name) : undefined,
   );
+  ipcMain.handle(IPC.accountsList, (event) =>
+    fromUi(event) ? { available: accounts.available(), accounts: accounts.list() } : undefined,
+  );
+  ipcMain.handle(IPC.accountsSave, (event, input: unknown) =>
+    fromUi(event) ? accounts.save(readAccountInput(input)) : undefined,
+  );
+  ipcMain.handle(IPC.accountsDelete, (event, id: unknown) =>
+    fromUi(event) && typeof id === 'string' ? accounts.delete(id) : undefined,
+  );
+  ipcMain.handle(IPC.accountsSignIn, (event, id: unknown) =>
+    fromUi(event) && typeof id === 'string' ? agent.signIn(id) : undefined,
+  );
+  ipcMain.handle(IPC.connectorsList, (event) => (fromUi(event) ? connectors.list() : []));
+  // The user picks the folder in the system's own dialog: the UI never sends a path.
+  ipcMain.handle(IPC.connectorsAddFolder, async (event) => {
+    if (!fromUi(event)) return;
+    const { filePaths, canceled } = await dialog.showOpenDialog({
+      title: 'Choose a folder the agent may use',
+      properties: ['openDirectory'],
+    });
+    if (!canceled && filePaths[0]) connectors.addFolder(filePaths[0]);
+  });
+  ipcMain.handle(IPC.connectorsUpdate, (event, id: unknown, patch: unknown) => {
+    if (!fromUi(event) || typeof id !== 'string' || !patch || typeof patch !== 'object') return;
+    const { name, enabled } = patch as { name?: unknown; enabled?: unknown };
+    connectors.update(id, {
+      ...(typeof name === 'string' ? { name } : {}),
+      ...(typeof enabled === 'boolean' ? { enabled } : {}),
+    });
+  });
+  ipcMain.handle(IPC.connectorsDelete, (event, id: unknown) => {
+    if (fromUi(event) && typeof id === 'string') connectors.delete(id);
+  });
+  const unsubscribeConnectors = connectors.onChange((list) => {
+    if (!ui.isDestroyed()) ui.send(IPC.connectorsChanged, list);
+  });
+  ui.once('destroyed', unsubscribeConnectors);
+
+  const unsubscribeAccounts = accounts.onChange((list) => {
+    if (!ui.isDestroyed()) ui.send(IPC.accountsChanged, list);
+  });
+  ui.once('destroyed', unsubscribeAccounts);
   const unsubscribePreferences = preferences.onChange((value) => {
     if (!ui.isDestroyed()) ui.send(IPC.preferencesChanged, value);
   });
@@ -322,6 +398,11 @@ export function registerIpc(ui: WebContents, services: Services): void {
   });
   ipcMain.handle(IPC.setDevice, async (event, device: unknown) => {
     if (fromUi(event) && (device === 'gpu' || device === 'cpu')) await models.setDevice(device);
+  });
+  ipcMain.handle(IPC.probeServer, async (event, input: unknown) => {
+    if (!fromUi(event)) return undefined;
+    const { baseUrl, apiKey } = readProviderInput({ ...(input as object), preset: 'custom' });
+    return models.probeServer(baseUrl ?? '', apiKey);
   });
   ipcMain.handle(IPC.saveProvider, async (event, input: unknown) => {
     if (!fromUi(event)) return undefined;
@@ -373,7 +454,7 @@ export function registerIpc(ui: WebContents, services: Services): void {
         : undefined;
     const earlierResults = Array.isArray(options?.earlierResults)
       ? options.earlierResults
-          .slice(0, 20)
+          .slice(0, MAX_LIVE_STEPS)
           .map((r) => (typeof r === 'string' ? r.slice(0, 2000) : null))
       : undefined;
     await agent.run(text, {
@@ -413,13 +494,30 @@ export function registerIpc(ui: WebContents, services: Services): void {
     const name =
       readText(input.name, 120) ??
       (firstGoal?.kind === 'run' ? nameFromGoal(firstGoal.goal) : 'Automation');
-    return automations.save({
-      ...(typeof input.id === 'string' ? { id: input.id } : {}),
+    const id = typeof input.id === 'string' ? input.id : undefined;
+    const table = input.table ? readTable(input.table) : input.table === null ? null : undefined;
+    if (id && table !== undefined && automations.get(id)?.runningNode !== undefined) {
+      throw new Error('Stop this automation before changing its table');
+    }
+    // Recordings are the app's own: the UI cannot change one, and an edited goal drops it.
+    const before = id ? automations.get(id)?.workflow.nodes : undefined;
+    for (const node of workflow.nodes) {
+      const kept = before?.find((n) => n.id === node.id);
+      if (node.kind !== 'run' || kept?.kind !== 'run' || !kept.recording) continue;
+      if (kept.recording.goal === node.goal) node.recording = kept.recording;
+    }
+    const saved = automations.save({
+      ...(id ? { id } : {}),
       name,
       workflow,
       enabled: input.enabled !== false,
       catchUp: input.catchUp !== false,
     });
+    if (table !== undefined) {
+      const stored = tables.set(saved.id, table);
+      automations.setTable(saved.id, stored ? summarizeTable(stored) : null);
+    }
+    return automations.get(saved.id) ?? saved;
   });
   ipcMain.handle(IPC.automationsSaveSession, (event, sessionId: unknown) => {
     const session =
@@ -437,9 +535,34 @@ export function registerIpc(ui: WebContents, services: Services): void {
     if (!fromUi(event) || typeof id !== 'string') return;
     workflows.stop(id);
     automations.delete(id);
+    tables.set(id, null);
   });
-  ipcMain.handle(IPC.automationsRun, (event, id: unknown) => {
-    if (fromUi(event) && typeof id === 'string') workflows.enqueue(id, 'manual');
+  ipcMain.handle(IPC.automationsRun, (event, id: unknown, rows: unknown) => {
+    if (!fromUi(event) || typeof id !== 'string') return;
+    workflows.enqueue(id, 'manual', rows === 'left' ? 'left' : 'all');
+  });
+  ipcMain.handle(IPC.parseTable, (event, fileName: unknown, bytes: unknown) => {
+    if (!fromUi(event) || typeof fileName !== 'string' || !(bytes instanceof Uint8Array)) {
+      throw new Error('Choose a CSV file');
+    }
+    return parseTable(fileName.slice(0, 200), bytes);
+  });
+  ipcMain.handle(IPC.automationsTable, (event, id: unknown) =>
+    fromUi(event) && typeof id === 'string' ? tables.get(id) : null,
+  );
+  ipcMain.handle(IPC.automationsAnswer, (event, id: unknown, accept: unknown) => {
+    if (fromUi(event) && typeof id === 'string') automations.answerProposal(id, accept === true);
+  });
+  ipcMain.handle(IPC.automationsExport, async (event, id: unknown, format: unknown) => {
+    const automation = fromUi(event) && typeof id === 'string' ? automations.get(id) : undefined;
+    if (!automation) throw new Error('This automation no longer exists');
+    const kind = format === 'json' ? 'json' : 'csv';
+    const name = `${automation.name.replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim() || 'results'}.${kind}`;
+    const path = await chooseSavePath(name, kind);
+    if (!path) return null;
+    const table = automation.table ? tables.get(automation.id) : null;
+    await writeFile(path, exportResults(automation, table, kind), 'utf-8');
+    return path;
   });
   ipcMain.on(IPC.automationsStop, (event, id: unknown) => {
     if (fromUi(event) && typeof id === 'string') workflows.stop(id);
@@ -477,6 +600,30 @@ export function registerIpc(ui: WebContents, services: Services): void {
   });
 }
 
+/** Check an account form sent by the UI. The password is taken as typed, spaces included. */
+function readAccountInput(input: unknown): AccountInput {
+  if (!input || typeof input !== 'object') throw new Error('Invalid account');
+  const value = input as Record<string, unknown>;
+  const text = (key: string, max: number): string => {
+    const field = value[key] ?? '';
+    if (typeof field !== 'string' || field.length > max) throw new Error(`Invalid ${key}`);
+    return field;
+  };
+  const id = text('id', 80);
+  const label = text('label', 60);
+  const password = text('password', 1000);
+  const loginUrl = text('loginUrl', 500);
+  return {
+    site: text('site', 500),
+    username: text('username', 200),
+    askFirst: value.askFirst === true,
+    ...(id ? { id } : {}),
+    ...(label ? { label } : {}),
+    ...(password ? { password } : {}),
+    ...(loginUrl ? { loginUrl } : {}),
+  };
+}
+
 /** Check a provider form sent by the UI: known preset, short strings. */
 function readProviderInput(input: unknown): RemoteProviderInput {
   if (!input || typeof input !== 'object') throw new Error('Invalid provider');
@@ -501,13 +648,20 @@ function readProviderInput(input: unknown): RemoteProviderInput {
   return result;
 }
 
-/** Check a plan sent by the UI: 1 to 12 steps of short text, and well-formed domains. */
+/** Steps a plan may have. A live plan grows as it runs, and may start with none. */
+const MAX_STEPS = 12;
+const MAX_LIVE_STEPS = 30;
+
+/** Check a plan sent by the UI: a few steps of short text, and well-formed domains. */
 function readPlan(input: unknown, goal: string): Plan {
   if (!input || typeof input !== 'object') throw new Error('Invalid plan');
-  const value = input as { steps?: unknown; domains?: unknown };
-  if (!Array.isArray(value.steps) || value.steps.length === 0 || value.steps.length > 12) {
-    throw new Error('A plan needs 1 to 12 steps');
+  const value = input as { steps?: unknown; domains?: unknown; live?: unknown; checks?: unknown };
+  const live = value.live === true;
+  const max = live ? MAX_LIVE_STEPS : MAX_STEPS;
+  if (!Array.isArray(value.steps) || value.steps.length > max) {
+    throw new Error(`A plan has ${max} steps at most`);
   }
+  if (value.steps.length === 0 && !live) throw new Error('A plan needs at least one step');
   const steps = value.steps.map((raw) => {
     const step = (raw ?? {}) as { instruction?: unknown; expect?: unknown };
     const instruction = typeof step.instruction === 'string' ? step.instruction.trim() : '';
@@ -526,7 +680,13 @@ function readPlan(input: unknown, goal: string): Plan {
         ),
       ]
     : [];
-  return { goal, steps, domains };
+  if (!live) return { goal, steps, domains };
+  const checks = Array.isArray(value.checks)
+    ? value.checks
+        .slice(0, 6)
+        .flatMap((c) => (typeof c === 'string' && c.trim() ? [c.trim().slice(0, 300)] : []))
+    : [];
+  return { goal, steps, domains, live, ...(checks.length > 0 ? { checks } : {}) };
 }
 
 /** Check a workflow sent by the UI: a valid trigger, and 1 to 20 well-formed blocks. */
@@ -589,9 +749,9 @@ function readNode(input: unknown, index: number): WorkflowNode {
       const goal = readText(raw.goal, 4000);
       if (!goal) throw new Error(`${where}: type the goal to run`);
       const startUrl = readStartUrl(raw.startUrl);
-      const mode = raw.mode === 'saved' || raw.mode === 'plan' ? raw.mode : 'direct';
-      const plan =
-        mode === 'saved' && raw.plan !== undefined ? readPlan(raw.plan, goal) : undefined;
+      const mode =
+        raw.mode === 'replay' || raw.mode === 'saved' || raw.mode === 'plan' ? raw.mode : 'direct';
+      const plan = raw.plan !== undefined ? readPlan(raw.plan, goal) : undefined;
       return {
         id,
         kind: 'run',

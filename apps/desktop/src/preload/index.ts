@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import {
   IPC,
+  type AccountView,
+  type ConnectorView,
   type AgentEventView,
   type AutoBrowseApi,
   type AutomationView,
@@ -36,6 +38,12 @@ const api: AutoBrowseApi = {
   saveSecret: (input) => ipcRenderer.invoke(IPC.secretsSave, input),
   deleteSecret: (name) => ipcRenderer.invoke(IPC.secretsDelete, name),
 
+  accounts: () => ipcRenderer.invoke(IPC.accountsList),
+  saveAccount: (input) => ipcRenderer.invoke(IPC.accountsSave, input),
+  deleteAccount: (id) => ipcRenderer.invoke(IPC.accountsDelete, id),
+  signInAccount: (id) => ipcRenderer.invoke(IPC.accountsSignIn, id),
+  onAccountsChanged: (listener) => subscribe<AccountView[]>(IPC.accountsChanged, listener),
+
   modelsState: (options) => ipcRenderer.invoke(IPC.modelsState, options),
   onModelsChanged: (listener) => subscribe<ModelsState>(IPC.modelsChanged, listener),
   downloadModel: (source) => ipcRenderer.send(IPC.downloadModel, source),
@@ -45,6 +53,7 @@ const api: AutoBrowseApi = {
   loadModel: () => ipcRenderer.invoke(IPC.loadModel),
   unloadModel: () => ipcRenderer.invoke(IPC.unloadModel),
   setDevice: (device) => ipcRenderer.invoke(IPC.setDevice, device),
+  probeServer: (input) => ipcRenderer.invoke(IPC.probeServer, input),
   saveProvider: (input) => ipcRenderer.invoke(IPC.saveProvider, input),
   removeProvider: (id) => ipcRenderer.invoke(IPC.removeProvider, id),
   refreshProvider: (id) => ipcRenderer.invoke(IPC.refreshProvider, id),
@@ -66,9 +75,19 @@ const api: AutoBrowseApi = {
   saveAutomation: (input) => ipcRenderer.invoke(IPC.automationsSave, input),
   saveSessionAsAutomation: (sessionId) => ipcRenderer.invoke(IPC.automationsSaveSession, sessionId),
   deleteAutomation: (id) => ipcRenderer.invoke(IPC.automationsDelete, id),
-  runAutomation: (id) => ipcRenderer.invoke(IPC.automationsRun, id),
+  runAutomation: (id, rows) => ipcRenderer.invoke(IPC.automationsRun, id, rows),
+  parseTable: (fileName, bytes) => ipcRenderer.invoke(IPC.parseTable, fileName, bytes),
+  automationTable: (id) => ipcRenderer.invoke(IPC.automationsTable, id),
+  answerProposal: (id, accept) => ipcRenderer.invoke(IPC.automationsAnswer, id, accept),
+  exportResults: (id, format) => ipcRenderer.invoke(IPC.automationsExport, id, format),
   stopAutomation: (id) => ipcRenderer.send(IPC.automationsStop, id),
   onAutomationsChanged: (listener) => subscribe<AutomationView[]>(IPC.automationsChanged, listener),
+
+  connectors: () => ipcRenderer.invoke(IPC.connectorsList),
+  addFolder: () => ipcRenderer.invoke(IPC.connectorsAddFolder),
+  updateConnector: (id, patch) => ipcRenderer.invoke(IPC.connectorsUpdate, id, patch),
+  deleteConnector: (id) => ipcRenderer.invoke(IPC.connectorsDelete, id),
+  onConnectorsChanged: (listener) => subscribe<ConnectorView[]>(IPC.connectorsChanged, listener),
 
   runGoal: (goal, options) => ipcRenderer.invoke(IPC.runGoal, goal, options),
   planGoal: (goal) => ipcRenderer.invoke(IPC.planGoal, goal),
