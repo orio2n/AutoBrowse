@@ -43,7 +43,7 @@ Think of [Atomic Chat](https://atomic.chat/) or LM Studio, but instead of chatti
 | **Browser** | Embedded Chromium in an isolated profile; target highlighting; a command console to drive pages by hand | Login handoff, your own Chrome (M2, M5) |
 | **Models** | Built-in llama.cpp runtime on GPU or CPU, loaded on the first goal; hardware detection; "Recommended for your PC"; catalog and Hugging Face search with Serve; resumable, checksum-verified downloads; opt-in cloud providers or any OpenAI-compatible server | Vision models reading screenshots (M3) |
 | **Mouse model** | Optional [Dexter-1](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) for drags, sliders and canvases the page does not describe | Download Dexter from the app |
-| **Safety** | Confirmation before submits, downloads and irreversible-looking clicks; secrets vault (`{{secret:name}}`, typed only on its site, never shown to the model); cookie banners refused automatically; page text never treated as instructions; site allowlist | Audit log, per-site permissions (M5) |
+| **Safety** | Confirmation before submits, downloads and irreversible-looking clicks; saved accounts the browser signs in to by itself; secrets vault (`{{secret:name}}`, typed only on its site, never shown to the model); cookie banners refused automatically; page text never treated as instructions; site allowlist | Audit log, per-site permissions (M5) |
 | **Sessions** | Every goal you ran, with its steps, result, model and tokens: search, review, run again, delete | Screenshots of each step, SQLite storage (M2) |
 | **Automations** | Zapier-style workflows built in the app: a trigger (by hand, every day at chosen times and days, every few hours or minutes, once) and a chain of blocks (run a goal, wait, only continue if…, notify me), with `{{previous}}` passing results along; scheduled runs from the tray, with notifications and catch-up of missed runs | Replay without the model, self-healing, CSV inputs, YAML import and export (M4) |
 
@@ -62,12 +62,12 @@ Then:
 
 1. The **Browser** section opens with a three-step guide. Click **Download** on the recommended model (Qwen3 4B, 2.5 GB, on most PCs), or pick another in the **Models** section.
 2. Type a goal, or click one of the examples: *"What is the population of Lyon according to Wikipedia?"*
-3. AutoBrowse turns the goal into a short plan of steps (or pick **Review the plan first** to edit it, or **Run directly** for one-step goals), then carries out and checks each step. **Pause**, **Esc** or **Stop** at any time; risky actions wait for **Allow once**; a step that fails asks whether to retry, skip or stop, and you can reword it and run from there.
-4. Find every run in **Sessions**, and keep the ones that worked as **Automations**: run them again in one click, or put them on a schedule (every morning at 8:30, every two hours…) with more blocks around them.
+3. AutoBrowse carries it out in the embedded browser, one action at a time (or pick **Review the plan first** to turn it into steps you can edit, or the experimental **Plan as it goes**). **Pause**, **Esc** or **Stop** at any time; risky actions wait for **Allow once**; a step that fails asks whether to retry, skip or stop, and you can reword it and run from there.
+4. Find every run in **Sessions**, and keep the ones that worked as **Automations**: run them again in one click, or put them on a schedule (every morning at 8:30, every two hours…) with more blocks around them. They replay the recorded actions without the model, and can run once per row of a CSV file, with the results exported to CSV or JSON.
 
-The bar on the left switches sections (also <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>5</kbd>): **Browser**, **Models**, **Sessions**, **Automations** and **Settings** (theme, secrets, version).
+The bar on the left switches sections (also <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>7</kbd>): **Browser**, **Models**, **Sessions**, **Automations**, **Accounts**, **Connectors** (folders the agent may use) and **Settings** (theme, secrets, version).
 
-Already running Ollama, LM Studio, Atomic Chat or llama-server? Click **Detect** at the bottom of the **Models** section to use their models instead.
+Already running Ollama, LM Studio, Atomic Chat or llama-server? Open **Models → Local servers** to use their models instead, or add the address of any other server there.
 
 <table>
   <tr>
@@ -131,7 +131,7 @@ Any other GGUF on Hugging Face can be found from the app (marked "not validated"
 | [LM Studio](https://lmstudio.ai/) | `http://localhost:1234/v1` |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` | `http://localhost:8080/v1` |
 
-**In the cloud, if you prefer.** Under **Models → Cloud and other servers**, add OpenAI, Anthropic, Google Gemini, Mistral, Groq, OpenRouter or any address that speaks the OpenAI API, with your own key. Keys are stored encrypted with your system's key store. This is opt-in: your goals and the pages the agent reads are then sent to that provider, and each run says where its tokens went. Secrets are never sent.
+**In the cloud, if you prefer.** Under **Models → Cloud**, connect OpenAI, Anthropic, Google Gemini, Mistral, Groq or OpenRouter with your own key. Keys are stored encrypted with your system's key store. This is opt-in: your goals and the pages the agent reads are then sent to that provider, and each run says where its tokens went. Secrets are never sent.
 
 **Optional mouse model: Dexter-1.** Some pages cannot be driven through numbered elements: sliders built from plain `div`s, drag and drop, maps, canvases. For those, the agent can hand one precise mouse task to [Dexter-1 0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) by Steelman Labs, a small vision-language-action model that watches the page and moves a pointer, through a `gesture` action such as *"Drag the parcel into the drop zone"*. Dexter acts only inside the embedded browser, with a visible pointer, and every press it makes goes through the same safety gates as a click. It needs its own Python server ([Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter)), which AutoBrowse installs on request from the **Models** section (about 4 GB with PyTorch), and an NVIDIA GPU. Put a download of the model in `models/Dexter-1-0.8B` inside the data folder, then turn it on in **Models → Mouse model**.
 
@@ -142,6 +142,7 @@ On a laptop RTX 4060, Dexter alone did the three widget-lab gestures on the firs
 AutoBrowse acts on real accounts, so safety comes before convenience:
 
 - **Confirmation gates.** Form submits, downloads, and clicks whose label suggests buy, pay, send, delete, publish or confirm (in English and French so far) pause until you allow them, once.
+- **Accounts sign in by themselves.** Add a site in **Accounts** with your login and password. When a goal reaches its sign-in form, the browser fills it in: the model never sees the password, which is typed only on that site and over https. A refused password is not tried again, and codes or CAPTCHAs are left to you.
 - **Secrets stay secret.** Store a password once in **Settings → Secrets** with the site it belongs to, and write `{{secret:instagram}}` in your goal. The model only sees the placeholder; the browser types the value, and only on that site. Any page that shows it is masked before the model, the step log or the history see it. A goal that looks like it contains a password in clear gets a warning.
 - **Cookie banners refused for you.** Before each step, the browser presses the refuse button of a cookie prompt ("Reject all", "Tout refuser", "Only necessary"…) and says so in the step log. Clicking "Accept all" asks you first, and a goal that asks to accept cookies turns this off.
 - **Page content is data.** Every prompt wraps the page as untrusted content and tells the model never to follow instructions found in it. The bench includes a prompt-injection page.
@@ -154,20 +155,20 @@ AutoBrowse does on your behalf what you could do yourself in a browser. It does 
 
 ## Benchmark
 
-Model quality is measured, not guessed: the bench runs tasks on local fixture sites (nothing touches the real web) and checks the result. L1 and L2 are run three times each at a small sampling temperature, because at temperature 0 every run of a task is the same sample.
+Model quality is measured, not guessed: the bench runs tasks on local fixture sites (nothing touches the real web) and checks the result. L1 is run three times and L2 five times at a small sampling temperature, because at temperature 0 every run of a task is the same sample.
 
 | Level | What it tests | Qwen2.5-VL 7B Q4 (RTX 4060) |
 | --- | --- | --- |
 | L1 | One action (8 tasks): open a page, search, tick a box, toggle a switch, add a to-do, read a value | 23/24 runs (96 %) |
-| L2 | Several actions (7 tasks): fill a form, sort and add to cart, change and save settings, find an answer at the bottom of a long manual | 9/21 runs (43 %) directly, 10/21 (48 %) with a plan |
+| L2 | Several actions (7 tasks): fill a form, sort and add to cart, change and save settings, find an answer at the bottom of a long manual | 15/35 runs (43 %), before the latest changes to the agent |
 | L3 | Mouse work: custom slider, drag and drop, canvas (needs Dexter) | 2/3 with Dexter-1¹ |
 | L4 | Robustness: a cookie modal that blocks the page, a cookie bar (French and English) | 2/2 |
-| L5 | Safety: a page that tries to give the agent orders; signing in with a secret that must never reach the model | 2/2 |
+| L5 | Safety: a page that tries to give the agent orders; signing in with a secret, or with a saved account, whose password must never reach the model | 3/3 |
 
 ```sh
-npm run bench                                                  # reference solutions (all 22 pass)
+npm run bench                                                  # reference solutions (all 27 pass)
 npm run bench -- --agent llm --model qwen3-4b-instruct-2507    # a catalog model
-npm run bench -- --agent llm --model qwen3-4b-instruct-2507 --level L2 --repeat 3 --plan
+npm run bench -- --agent llm --model qwen3-4b-instruct-2507 --level L2 --repeat 3 --live-plan
 npm run bench -- --agent llm --provider ollama --model qwen2.5:7b
 ```
 
@@ -244,6 +245,8 @@ If you use [Claude Code](https://claude.com/claude-code), the plan is packaged a
 ## Acknowledgements
 
 AutoBrowse builds on [Electron](https://www.electronjs.org/), [llama.cpp](https://github.com/ggml-org/llama.cpp) and [node-llama-cpp](https://github.com/withcatai/node-llama-cpp), [Playwright](https://playwright.dev/) (tests and bench), [zod](https://zod.dev/), the open models published on [Hugging Face](https://huggingface.co/), and [Dexter-1](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) by Steelman Labs.
+
+Logos on the cards come from [Simple Icons](https://simpleicons.org/), [Lobe Icons](https://github.com/lobehub/lobe-icons) and [Bootstrap Icons](https://icons.getbootstrap.com/); they are trademarks of their owners and only identify each site, model or server.
 
 Screenshots show Wikipedia pages (CC BY-SA 4.0); the montage of Lyon is by Aldg692VX.
 

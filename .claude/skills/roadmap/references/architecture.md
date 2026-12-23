@@ -115,7 +115,7 @@ A single JSON object, constrained by the action schema: a grammar with node-llam
 
 Cheap checks first: URL pattern, element present, download finished, value extracted. If none applies, ask the model a yes/no question about the step's `expect` on a fresh snapshot, with a one-line reason.
 
-**Status (2026-12-22):** `planGoal` (planner) and `runPlan` (step executor) are in `packages/agent`. Plans have `steps` (`instruction`, `expect`) and `domains`; step ids and `inputs` are still to do. Verification uses only the model question so far: after a step's `done`, the model answers `{achieved, reason}` on a fresh snapshot; a "no" gives the step one more try with the reason, then the user decides (retry, skip, stop). The cheap checks are still to do. On L2 with Qwen2.5-VL 7B, plans score 10/21 against 9/21 for direct runs: no measurable cost, no clear gain yet.
+**Status (2026-12-22):** `planGoal` (planner) and `runPlan` (step executor) are in `packages/agent`. Plans have `steps` (`instruction`, `expect`) and `domains`; step ids and `inputs` are still to do. Verification uses only the model question so far: after a step's `done`, the model answers `{achieved, reason}` on a fresh snapshot; a "no" gives the step one more try with the reason, then the user decides (retry, skip, stop). The cheap checks are still to do. On L2 with Qwen2.5-VL 7B, plans scored 10/21 against 9/21 for direct runs on 2026-12-22. On 2026-12-23, with real websites out of reach of the bench, plans did clearly worse than direct runs (3/16 against 22/55), often by sending the agent to a website that does not exist: direct runs are the default since.
 
 ## Recipe format (v1 draft)
 
@@ -151,7 +151,7 @@ Replay tries each cached action in order, resolving targets by role and accessib
 | --- | --- |
 | Prompt injection from page content | untrusted-content delimiters; instructions only come from the user's goal and recipe; gates on irreversible actions; L5 bench tasks |
 | Mis-click on an irreversible action | element highlighted before acting; confirmation gates; per-plan domain allowlist |
-| Credential leakage | login handoff to the user (M2); secrets vault with placeholders filled by the driver, never sent to the model or logged (M5) |
+| Credential leakage | login handoff to the user (M2); accounts signed in by the browser (ADR-014); secrets vault with placeholders filled by the driver, never sent to the model or logged (M5) |
 | Runaway loops | max iterations per step, timeouts, repeated-action detection, Stop always available |
 | Malicious imported recipe | domains and gates shown before the first run; no auto-approval on imported or scheduled runs |
 | Tampered model or catalog | sha256 verification; catalog served from the project's own repository; licence shown |
@@ -251,3 +251,42 @@ Format: **ID — Title** · Status · Date, then Context, Decision, Alternatives
 - **Safety:** scheduled runs never approve a gate on their own; the request waits in the agent panel, the window switches to it, and a desktop notification asks for the OK. Domains, secrets and gates apply as for any run.
 - **Not yet:** branches (paths) beyond "only continue if", other triggers (a page change, a file, a webhook), and running without the app open.
 
+### ADR-014 — Accounts: the browser signs in, not the model · Accepted · 2026-12-22
+
+- **Context:** the maintainer wants to save an Instagram login and password once and have the app sign in by itself when a goal needs it. With secrets alone (ADR-012) the user must name a placeholder in each goal, and a small model must find its way through a login form.
+- **Decision:** the Accounts section stores a site, a login, an optional sign-in page and a password (`accounts.json`; passwords in `account-passwords.json`, encrypted with `safeStorage`, never sent back to the UI). Before each action, when the page is on an account's site and shows a sign-in form, the browser driver fills it in and sends it: both fields at once, or the login and then the password. No model is involved. The prompt only says that an account exists for the current site and how the sign-in went.
+- **Safety:** the password is typed only when the page's host is the account's site (subdomains included), over https or on this machine, and only after the driver checked that the password field has the focus. Forms that create an account, change a password or ask for a lone password again are left alone. Each account is tried once per run, so a wrong password does not lock it. A code, a CAPTCHA or a refused password goes to the user. Goals about signing out or creating an account turn it off. Passwords are masked like secrets. Signing in does not pause for a confirmation, because saving the account is the consent; an account can be set to ask each time (`sign-in` gate).
+- **Consequences:** any goal that reaches the site acts signed in, as it already would with the session kept in the browser profile; the other gates (submit, send, delete…) still apply. The login itself is not masked: sites show it everywhere. Sign-in forms in frames, "Sign in with…" buttons and passkeys are not handled.
+- **Checked by:** driver tests on classic, form-less, two-step, sign-up, change-password and focus-stealing pages; loop tests that no prompt or event holds the credentials; the L5 bench task `account-sign-in`, on a page that shows the password back.
+
+### ADR-015 — Live plans: written one step at a time, from the page · Proposed · 2026-12-23
+
+- **Context:** a plan written in one go, before any page is seen, guesses at pages and addresses that do not exist, and never changes when it is wrong.
+- **Decision:** `runLivePlan`. The model first lists what must be true at the end (`checks`, fixed from then on; a question is its own check). Then, on each fresh page, one call says which checks are achieved, whether the last step worked, and writes the next step. Steps are only added; steps written or edited by the user run first and unchanged. Three failures in a row ask the user. Leaving the plan's sites still asks first.
+- **Status:** an experimental mode ("Plan as it goes"), not the default: on short single passes with Qwen2.5-VL 7B it is slower than a direct run and not better (3 of 5 tasks each). Its weak point is overshoot: a step carries on with the rest of the goal, and a check judged "not achieved" is done twice.
+
+### ADR-016 — Replay: recorded actions through the same loop, the model only for what changed · Accepted · 2026-12-23
+
+- **Context:** ADR-006 wants re-runs that are fast, free and predictable. Workflows (ADR-013) stored a plan, but every run still went through the model.
+- **Decision:** each action that worked is recorded by role and accessible name (`RecordedAction`), with what it changed, never by number. `runReplay` feeds them to `runGoal` through its `decide` hook instead of asking the model, so gates, the domain allowlist, secrets, sign-in and cookie refusal are the same code as in any run. A missing element, or an action that no longer has its effect, hands that step to the model; what it did is proposed as a correction and saved only when the user accepts. The model is loaded only if it is needed.
+- **Answers:** information is never repeated from the recording. The place of the answer in the page text is learned (`learnRead`) and read again; when it is missing or ambiguous, the model reads the page.
+- **Variables:** `{{column}}`, `{{previous}}`, `{{today}}` and `{{now}}` are written back into the recorded texts. If a value of the goal appears in no recorded action, the recording is not used, since it would do the same thing for every row. A value cannot bring a `{{secret:…}}` placeholder of its own.
+- **Limits:** a goal that picks from the page ("the cheapest") is recorded but not replayed unless the user asks, with a warning. No CSS fallback, no YAML yet (ADR-006). Nameless elements, gestures and questions to the user go to the model.
+- **Tables:** a CSV file (1,000 rows at most) belongs to an automation, in `automation-tables/<id>.json`, with each row's status and result. The blocks run once per row; a failed row stops no other; "Run the N left" runs those not done. Risky actions ask for every row. CSV export neutralises cells that would run as formulas.
+
+### ADR-017 — The agent asks instead of guessing or giving up · Accepted · 2026-12-23
+
+- **Context:** on Amazon, a run ended as "done: the goal cannot be achieved" in front of a "Choose your location" dialog that only needed an answer. The same run had ticked "I am human" by itself, which is a non-goal.
+- **Decision:** `ask_user` takes short `options`, shown as buttons next to a free answer. When a run gives up (or says "done" and means it could not), repeats itself or uses up its actions, it asks "What should I do?" and goes on from the page as it is then: the user may also act in the browser. Answers stay in the prompt until the end, for every step of a plan. A failed plan step can be answered in words too.
+- **Human checks:** when a page asks to prove that a person is there, no action runs, replays included: the user does it in the browser, then says so.
+- **Unattended runs:** scheduled runs and rows of a table do not ask when they are stuck; they end as failed so that the next one can start. Questions the model asks, human checks and gates still wait for the user, with a notification.
+
+### ADR-018 — Connectors: what the agent may use besides web pages, folders first · Accepted · 2026-12-23
+
+- **Context:** the maintainer wants to say "upload the images of this folder to that site". The agent had no access to files, and a click on an upload button opened the system's file picker, which it cannot use.
+- **Decision:** a Connectors section, and a `Connector` interface in `packages/agent` with a `kind`. The first kind is `folder` (`connectors.json`; the user picks it in the system dialog, the UI never sends a path). Three actions are offered only when a goal names a connected folder or speaks of files: `list_files`, `read_file` (small text files) and `upload` (names, patterns or "images").
+- **Upload:** the driver catches the page's file picker (`Page.setInterceptFileChooserDialog`) or uses the page's only file field, even hidden, then sets its files. A plain click that asks for files is refused with an explanation, so no system dialog is left open.
+- **Safety:** files leave the PC only after an `upload` gate that lists them and names the site; it then covers that folder and that site for the rest of the run. The model sees names, never paths nor the content of pictures. With a cloud model, `read_file` asks first. Drive roots, the home folder and the app's own data are refused; hidden files, keys and password databases are left out; links cannot lead out of the folder. Nothing can be written, moved or deleted.
+- **Replay:** an upload is recorded as it was asked ("images"), so a replay sends what the folder holds that day.
+- **Limits:** no drag-and-drop zone without a file field, no file field inside a frame of another site, 50 files per upload, 1,000 files and 3 levels of subfolders per folder.
+- **Next kinds:** MCP servers are the natural next one, as they bring other services with one integration.

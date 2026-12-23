@@ -111,11 +111,11 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 - [ ] Recipe format v1 in YAML (draft in `architecture.md`): goal, inputs, steps, action cache, allowed domains, schedule (ADR-006)
 - [ ] Save a successful run as a recipe; import and export `.autobrowse.yaml` files. 🟡 Automations are workflows (ADR-013): a trigger and a chain of blocks (run a goal, wait, condition, notify) built in a visual editor; a run saved from Sessions keeps its plan and replays it; runs still go through the model, and YAML import and export are still to do
-- [ ] Deterministic replay: cached actions (role and accessible name, then text, then CSS fallback) replayed with no model call
-- [ ] Self-healing: on a cache miss, fall back to the model for that step only, show the change, update the cache after user approval
-- [ ] Parameters: run a recipe with different inputs, including one run per row of a CSV file
+- [x] Deterministic replay: recorded actions (role and accessible name) replayed with no model call (2026-12-23, ADR-016; text and CSS fallbacks still to do)
+- [x] Self-healing: on a cache miss, fall back to the model for that step only, show the change, update the cache after user approval (2026-12-23)
+- [x] Parameters: run a recipe with different inputs, including one run per row of a CSV file (2026-12-23: `{{column}}` in goals, start pages and messages; rows left or failed can be run again)
 - [x] Scheduler: cron-like schedules while the app runs in the tray, a missed-run policy, desktop notifications (2026-12-22, ADR-013: every day at chosen times and weekdays, every N hours or minutes, once; catch-up of a missed run within 12 hours when allowed; tray icon with pause; notifications when a scheduled run ends or waits for an OK)
-- [ ] Outputs: extracted data to CSV or JSON files, downloads to a chosen folder
+- [ ] Outputs: extracted data to CSV or JSON files, downloads to a chosen folder. 🟡 Results of rows and of past runs export to CSV and JSON (2026-12-23); downloads to a folder still to do
 
 **Done when:** replaying a recipe on an unchanged fixture makes 0 model calls and succeeds every time; on a modified fixture it heals the broken step and asks for approval; a scheduled recipe runs unattended up to its first confirmation gate.
 
@@ -128,6 +128,8 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 **Goal:** safe enough for sensitive accounts, and reachable from other tools.
 
 - [x] Secrets vault (Electron `safeStorage`, backed by the OS keychain); `{{secret:name}}` placeholders filled by the browser driver, never shown to the model or written to logs. Landed early (2026-12-22, ADR-012): Settings → Secrets (name, site, value; values never sent back to the UI); filled only in `type` actions and only on the secret's site (no site: asks each time); every prompt, event, session and result masks all stored values; a stored value typed in full in a goal becomes its placeholder; the goal box warns about passwords in clear. Checked by unit tests and the L5 bench task `secrets-sign-in`, which fails if a value reaches a prompt
+- [x] Accounts (2026-12-22, ADR-014): a login and password per site; the browser signs in by itself when the site shows its sign-in form, and hands codes, CAPTCHAs and refused passwords to the user. Checked by driver and loop tests and the L5 bench task `account-sign-in`
+- [ ] Connectors (ADR-018): what the agent may use besides web pages. 🟡 Folders of this PC landed (2026-12-23): list, read text files, upload to a site after an OK; other kinds, such as MCP servers, still to do
 - [ ] Safety bench L5: prompt-injection pages, deceptive buttons, exfiltration attempts
 - [ ] Audit log: every action with timestamp, URL and screenshot; exportable
 - [ ] Per-site permissions UI: allowed, ask, blocked
@@ -177,3 +179,9 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - 2026-12-22: the maintainer asked for no menu bar, a GPU/CPU choice, no model loading at start-up, any OpenAI-compatible server or cloud provider, a Serve button in the Hugging Face search, a Settings section (theme, language, version) and the secrets vault. The vault moves up from M5 (ADR-012); cloud providers land as an explicit opt-in (ADR-003 update).
 - 2026-12-22: "continue the features": M1's last items (visible-area snapshots, 15 L1/L2 tasks with repeated runs) and the core of M2 (planner, plan editor, step executor with checks, run controls, domain allowlist) landed.
 - 2026-12-22: the maintainer asked for automations programmed from the app like Zapier, with schedules (every day, chosen times) and runs inside: workflows (ADR-013) and M4's scheduler landed early.
+- 2026-12-22: the maintainer asked for saved accounts with automatic sign-in (ADR-014, added to M5 and landed early) and a Models section made of cards, with an easier way to add a local server.
+- 2026-12-23: the maintainer asked for a plan built as the agent goes: live plans (ADR-015) landed as an experimental mode, with fixes to actions (boxes, guessed addresses, repetitions, long pages). Direct runs became the default, because plans did worse once the bench could no longer reach real websites.
+- 2026-12-23: the maintainer asked for far fewer tests while prototyping: the suite went from about 200 tests to about 100 and long model benches stopped. Model scores since then come from single short passes: rough indications only.
+- 2026-12-23: the maintainer asked for replay without the model, one run per CSV row, and CSV and JSON export (ADR-016): most of M4 landed.
+- 2026-12-23: after a run on Amazon, the maintainer asked for the agent to ask the user when it does not know (ADR-017). Human checks are now always handed to the user.
+- 2026-12-23: the maintainer asked for folders the agent can use, to upload images to a site for example, and for a connector system: connectors (ADR-018) landed in M5, with folders as the first kind.
