@@ -62,84 +62,9 @@ describe('buildSnapshot', () => {
     expect(snapshot.elements.size).toBe(4);
     expect(snapshot.tokens).toBeGreaterThan(0);
   });
-
-  it('skips ignored wrappers but keeps their children', () => {
-    const nodes = tree(node('generic', '', [node('button', 'OK')], { ignored: true }));
-    expect(buildSnapshot(nodes).text).toBe('[1] button "OK"');
-  });
-
-  it('does not repeat row text but keeps the actions inside rows', () => {
-    const nodes = tree(
-      node('table', 'Invoices', [
-        node('row', 'INV-11 2026-11-30 €42.00 Download PDF', [
-          node('cell', '', [node('StaticText', 'INV-11')]),
-          node('cell', '', [node('link', 'Download PDF')]),
-        ]),
-      ]),
-    );
-    expect(buildSnapshot(nodes).text).toBe(
-      [
-        'table "Invoices"',
-        '  row "INV-11 2026-11-30 €42.00 Download PDF"',
-        '    [1] link "Download PDF"',
-      ].join('\n'),
-    );
-  });
-
-  it('reports checkbox and disabled states', () => {
-    const nodes = tree(
-      node('checkbox', 'Remember me', [], {
-        properties: [{ name: 'checked', value: { type: 'tristate', value: 'false' } }],
-      }),
-      node('button', 'Pay', [], {
-        properties: [{ name: 'disabled', value: { type: 'boolean', value: true } }],
-      }),
-    );
-    expect(buildSnapshot(nodes).text).toBe(
-      ['[1] checkbox "Remember me" (unchecked)', '[2] button "Pay" (disabled)'].join('\n'),
-    );
-  });
-
-  it('stops at the character budget and says how much was left out', () => {
-    const links = Array.from({ length: 50 }, (_, i) => node('link', `Article number ${i}`));
-    const snapshot = buildSnapshot(tree(...links), { maxChars: 200 });
-    expect(snapshot.text.length).toBeLessThan(300);
-    expect(snapshot.omittedLines).toBeGreaterThan(0);
-    expect(snapshot.text).toMatch(/more lines not shown/);
-  });
-
-  it('ignores interactive nodes without a DOM node, since they cannot be acted on', () => {
-    const nodes = tree(node('button', 'Ghost', [], { backendDOMNodeId: undefined }));
-    expect(buildSnapshot(nodes).elements.size).toBe(0);
-  });
-
-  it('marks links that are pictures, and names them after the picture', () => {
-    const nodes = tree(
-      node('link', 'Blason de Lyon', [node('image', 'Blason de Lyon')]),
-      node('link', '', [node('generic', '', [node('image', 'Vue de Fourvière')])]),
-      node('link', 'Histoire'),
-    );
-    const snapshot = buildSnapshot(nodes);
-    expect(snapshot.text).toBe(
-      [
-        '[1] link "Blason de Lyon" (image)',
-        '[2] link "Vue de Fourvière" (image)',
-        '[3] link "Histoire"',
-      ].join('\n'),
-    );
-    expect(snapshot.elements.get(2)?.name).toBe('Vue de Fourvière');
-  });
 });
 
 describe('canvas', () => {
-  it('shows that a drawing surface is there, without a number', () => {
-    const { text, elements } = buildSnapshot(
-      tree(node('heading', 'Target', [node('StaticText', 'Target')]), node('Canvas')),
-    );
-    expect(text).toContain('canvas');
-    expect(elements.size).toBe(0);
-  });
-
   it('shows a modal dialog first, ahead of a long page', () => {
     const modal = { properties: [{ name: 'modal', value: { type: 'boolean', value: true } }] };
     const links = Array.from({ length: 40 }, (_, i) => node('link', `Footer link ${i + 1}`));

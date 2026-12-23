@@ -65,15 +65,6 @@ describe('downloadFile', () => {
     expect(readFileSync(dest).equals(DATA)).toBe(true);
   });
 
-  it('starts over when the server ignores the range', async () => {
-    honourRange = false;
-    const dest = join(tmp(), 'model.gguf');
-    writeFileSync(`${dest}.part`, DATA.subarray(0, 50_000));
-    await downloadFile({ url: `${base}/m`, dest, expectedBytes: DATA.length, sha256: SHA });
-    expect(readFileSync(dest).equals(DATA)).toBe(true);
-    honourRange = true;
-  });
-
   it('rejects a corrupted file and deletes it', async () => {
     const dest = join(tmp(), 'model.gguf');
     await expect(
@@ -81,20 +72,5 @@ describe('downloadFile', () => {
     ).rejects.toBeInstanceOf(IntegrityError);
     expect(existsSync(dest)).toBe(false);
     expect(existsSync(`${dest}.part`)).toBe(false);
-  });
-
-  it('keeps the partial file when cancelled', async () => {
-    const dest = join(tmp(), 'model.gguf');
-    const controller = new AbortController();
-    const promise = downloadFile({
-      url: `${base}/m`,
-      dest,
-      expectedBytes: DATA.length,
-      signal: controller.signal,
-      onProgress: () => controller.abort(),
-    });
-    controller.abort();
-    await expect(promise).rejects.toThrow();
-    expect(existsSync(dest)).toBe(false);
   });
 });

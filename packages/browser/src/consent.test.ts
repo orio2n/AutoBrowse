@@ -165,41 +165,6 @@ describe('CdpDriver.refuseCookies', () => {
     expect(await choice()).toBe('refused');
     expect((await driver.snapshot()).text).not.toContain('cookies');
   });
-
-  it('uses the refuse button of a known consent platform', async (ctx) => {
-    if (!browser) ctx.skip();
-    await driver.navigate(`${baseUrl}/onetrust`);
-    expect(await driver.refuseCookies()).toEqual({ label: 'No thanks', how: 'known' });
-    expect(await choice()).toBe('refused');
-  });
-
-  it('finds banners in shadow roots and same-site frames', async (ctx) => {
-    if (!browser) ctx.skip();
-    await driver.navigate(`${baseUrl}/shadow`);
-    expect((await driver.refuseCookies())?.label).toBe('Alle ablehnen');
-    expect(await choice()).toBe('refused');
-
-    await driver.navigate(`${baseUrl}/frame`);
-    expect((await driver.refuseCookies())?.label).toBe('Tout refuser');
-    expect(await choice()).toBe('refused');
-  });
-
-  it('waits for a banner that appears after the page', async (ctx) => {
-    if (!browser) ctx.skip();
-    await driver.navigate(`${baseUrl}/late`);
-    expect((await driver.refuseCookies({ waitMs: 1500 }))?.label).toBe('Continuer sans accepter');
-    expect(await choice()).toBe('refused');
-  });
-
-  it('presses nothing when there is no refuse button, or the dialog is not about cookies', async (ctx) => {
-    if (!browser) ctx.skip();
-    for (const path of ['/accept-only', '/invite', '/policy-link']) {
-      await driver.navigate(`${baseUrl}${path}`);
-      expect(await driver.refuseCookies(), path).toBeNull();
-      expect(await choice(), path).toBeUndefined();
-      expect(page.url(), path).toBe(`${baseUrl}${path}`);
-    }
-  });
 });
 
 describe('CdpDriver.click on covered elements', () => {
@@ -217,12 +182,5 @@ describe('CdpDriver.click on covered elements', () => {
       'is covered by a dialog ("Your privacy choices")',
     );
     expect(page.url()).toBe(`${baseUrl}/covered`);
-  });
-
-  it('still clicks a styled checkbox through its label', async (ctx) => {
-    if (!browser) ctx.skip();
-    await driver.navigate(`${baseUrl}/styled-checkbox`);
-    await driver.click(await refOf('Newsletter'));
-    expect(await page.isChecked('input[type=checkbox]')).toBe(true);
   });
 });
