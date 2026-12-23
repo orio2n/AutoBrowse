@@ -267,6 +267,10 @@ export function buildSnapshot(nodes: AXNode[], options: BuildSnapshotOptions = {
       const value = stringValue(node.value);
       const element: SnapshotElement = { ref, role, name, backendNodeId: node.backendDOMNodeId };
       if (value) element.value = value;
+      const checked = propertyValue(node, 'checked');
+      if (checked !== undefined && checked !== 'mixed') {
+        element.checked = checked === true || checked === 'true';
+      }
       elements.set(ref, element);
       const valuePart =
         role === 'textbox' || role === 'searchbox' || role === 'combobox' || role === 'spinbutton'

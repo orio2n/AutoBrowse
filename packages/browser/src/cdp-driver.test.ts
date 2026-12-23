@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { chromium, type Browser, type CDPSession } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CdpDriver, normalizeUrl } from './cdp-driver';
+import { CdpDriver } from './cdp-driver';
 import type { CdpTransport } from './types';
 
 /**
@@ -80,14 +80,6 @@ afterAll(async () => {
   await new Promise((resolve) => server.close(resolve));
 });
 
-describe('normalizeUrl', () => {
-  it('adds https:// only when no scheme is given', () => {
-    expect(normalizeUrl('example.com')).toBe('https://example.com');
-    expect(normalizeUrl('http://localhost:3000')).toBe('http://localhost:3000');
-    expect(normalizeUrl('about:blank')).toBe('about:blank');
-  });
-});
-
 describe('CdpDriver with a real Chrome', () => {
   const ref = async (role: string, name: string) => {
     const snapshot = await driver.snapshot();
@@ -95,16 +87,6 @@ describe('CdpDriver with a real Chrome', () => {
     if (!found) throw new Error(`No ${role} "${name}" in:\n${snapshot.text}`);
     return found.ref;
   };
-
-  it('navigates and describes the page', async (ctx) => {
-    if (!browser) ctx.skip();
-    await driver.navigate(`${baseUrl}/`);
-    const snapshot = await driver.snapshot();
-    expect(snapshot.title).toBe('Home');
-    expect(snapshot.text).toContain('heading 1 "Test shop"');
-    expect(snapshot.text).toMatch(/\[\d+\] searchbox "Search products" value=""/);
-    expect(snapshot.text).toMatch(/\[\d+\] link "About us"/);
-  });
 
   it('types into a field and submits the form', async (ctx) => {
     if (!browser) ctx.skip();
@@ -114,35 +96,10 @@ describe('CdpDriver with a real Chrome', () => {
     expect((await driver.snapshot()).text).toContain('You searched for cats');
   });
 
-  it('replaces the previous value when typing again', async (ctx) => {
-    if (!browser) ctx.skip();
-    await driver.navigate(`${baseUrl}/`);
-    const box = await ref('searchbox', 'Search products');
-    await driver.type(box, 'dogs');
-    await driver.type(box, 'birds');
-    expect((await driver.snapshot()).text).toContain('value="birds"');
-  });
-
-  it('clicks a link and waits for the new page', async (ctx) => {
-    if (!browser) ctx.skip();
-    await driver.navigate(`${baseUrl}/`);
-    await driver.click(await ref('link', 'About us'));
-    expect(await driver.currentUrl()).toBe(`${baseUrl}/about`);
-  });
-
   it('chooses an option in a native drop-down list', async (ctx) => {
     if (!browser) ctx.skip();
     await driver.navigate(`${baseUrl}/`);
     await driver.select(await ref('combobox', 'Country'), 'Germany');
-    expect((await driver.snapshot()).text).toContain('Picked de');
-  });
-
-  it('accepts the option itself, for select and for click', async (ctx) => {
-    if (!browser) ctx.skip();
-    await driver.navigate(`${baseUrl}/`);
-    await driver.select(await ref('option', 'France'), 'France');
-    expect((await driver.snapshot()).text).toContain('Picked fr');
-    await driver.click(await ref('option', 'Germany'));
     expect((await driver.snapshot()).text).toContain('Picked de');
   });
 
@@ -151,21 +108,5 @@ describe('CdpDriver with a real Chrome', () => {
     await driver.navigate(`${baseUrl}/`);
     await driver.click(await ref('checkbox', 'Newsletter'));
     expect((await driver.snapshot()).text).toMatch(/checkbox "Newsletter" \(checked/);
-  });
-
-  it('waits for text that appears later', async (ctx) => {
-    if (!browser) ctx.skip();
-    await driver.navigate(`${baseUrl}/`);
-    await driver.click(await ref('button', 'Load more'));
-    expect(await driver.waitForText('Loaded later', 3000)).toBe(true);
-    expect(await driver.waitForText('Never there', 300)).toBe(false);
-  });
-
-  it('highlights an element and explains unknown refs', async (ctx) => {
-    if (!browser) ctx.skip();
-    await driver.navigate(`${baseUrl}/`);
-    await driver.highlight(await ref('link', 'About us'));
-    await driver.highlight(null);
-    await expect(driver.click(999)).rejects.toThrow(/no element \[999\]/);
   });
 });

@@ -1,5 +1,14 @@
 import { COOKIES_REFUSED_SCRIPT, REFUSE_COOKIES_SCRIPT, type CookieRefusal } from './consent';
 import { KEY_DEFINITIONS, type KeyName } from './keys';
+import {
+  FIND_SIGN_IN_SCRIPT,
+  focusFieldScript,
+  SIGN_IN_CHALLENGE_SCRIPT,
+  SUBMIT_SIGN_IN_SCRIPT,
+  type SignInCredentials,
+  type SignInForm,
+  type SignInResult,
+} from './sign-in';
 import { buildSnapshot, type AXNode, type BuildSnapshotOptions, type PageLayout } from './snapshot';
 import type {
   BrowserDriver,
@@ -91,6 +100,19 @@ const SELECT_OPTION_SCRIPT = `function (wanted) {
   list.dispatchEvent(new Event('input', { bubbles: true }));
   list.dispatchEvent(new Event('change', { bubbles: true }));
   return true;
+}`;
+
+/** File fields of the page and of its shadow roots that can be used. */
+const FILE_FIELDS_SCRIPT = `() => {
+  const found = [];
+  const look = (root) => {
+    for (const node of root.querySelectorAll('*')) {
+      if (node instanceof HTMLInputElement && node.type === 'file' && !node.disabled) found.push(node);
+      if (node.shadowRoot) look(node.shadowRoot);
+    }
+  };
+  look(document);
+  return found;
 }`;
 
 /**
@@ -214,14 +236,29 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
     const text = built.text
       ? `${header}\n${built.text}`
       : `${header}\n(the page has no readable content)`;
-    return { url, title, text, elements: built.elements, tokens: Math.ceil(text.length / 4) };
+    return {
+      url,
+      title,
+      text,
+      elements: built.elements,
+      tokens: Math.ceil(text.length / 4),
+      omittedLines: built.omittedLines,
+    };
   }
 
   element(ref: number): SnapshotElement | undefined {
     return this.elements.get(ref);
   }
 
-  async click(ref: number): Promise<void> {
+  async click(ref: number, options: { refuseFilePicker?: boolean } = {}): Promise<void> {
+    if (options.refuseFilePicker) {
+      if (await this.catchFilePicker(() => this.click(ref))) {
+        throw new Error(
+          `Not done: [${ref}] asks for files of this PC. Use upload with files of a folder; without a folder, ask the user to do it.`,
+        );
+      }
+      return;
+    }
     const element = this.requireElement(ref);
     // An option of a native drop-down list has no box of its own: choose it instead.
     const option = await this.callOn<string | null>(
@@ -253,6 +290,11 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
 
   async type(ref: number, text: string, options: TypeOptions = {}): Promise<void> {
     const element = this.requireElement(ref);
+    // A native drop-down list takes a choice, not text.
+    if (await this.callOn<boolean>(element, SELECT_OPTION_SCRIPT, [text])) {
+      await this.settle();
+      return;
+    }
     const point = await this.centerOf(element); // also scrolls it into view
     if (point) await this.assertReachable(ref, element, point);
     await this.cdp.send('DOM.focus', { backendNodeId: element.backendNodeId });
@@ -299,7 +341,18 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
     } else {
       await this.callOn(
         this.requireElement(ref),
-        `function () { this.scrollBy(0, ${sign} * Math.round(this.clientHeight * 0.8)); }`,
+        // Small models name any element of the page: only a box that scrolls is scrolled itself.
+        `function () {
+          let box = this;
+          while (box && box !== document.body && box !== document.documentElement) {
+            if (box.scrollHeight > box.clientHeight + 4 && /(auto|scroll)/.test(getComputedStyle(box).overflowY)) {
+              box.scrollBy(0, ${sign} * Math.round(box.clientHeight * 0.8));
+              return;
+            }
+            box = box.parentElement;
+          }
+          window.scrollBy(0, ${sign} * Math.round(innerHeight * 0.8));
+        }`,
       );
     }
     await sleep(SETTLE_MS);
@@ -331,6 +384,91 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
         borderColor: { r: 255, g: 140, b: 0, a: 0.9 },
       },
     });
+  }
+
+  async upload(paths: readonly string[], ref?: number): Promise<void> {
+    let field: { backendNodeId: number } | { objectId: string } | undefined;
+    if (ref !== undefined) {
+      const element = this.requireElement(ref);
+      const isField = await this.callOn<boolean>(
+        element,
+        'function () { return this instanceof HTMLInputElement && this.type === "file"; }',
+      );
+      if (isField) field = { backendNodeId: element.backendNodeId };
+      else {
+        const opened = await this.catchFilePicker(() => this.click(ref));
+        if (opened) field = { backendNodeId: opened };
+      }
+    }
+    if (!field) {
+      // Styled uploaders hide their field: it still takes files, as a drop on the page would.
+      const fields = await this.fileFields();
+      if (fields !== 1) {
+        throw new Error(
+          fields === 0
+            ? 'Not done: nothing here takes files yet. Open the part of the page that adds a photo or a file first.'
+            : 'Not done: this page has several file fields. Name the button of the right one with ref.',
+        );
+      }
+      const { result } = await this.cdp.send<EvaluateResult<unknown>>('Runtime.evaluate', {
+        expression: `(${FILE_FIELDS_SCRIPT})()[0]`,
+      });
+      const { objectId } = result as RemoteObject;
+      if (!objectId) throw new Error('Not done: the file field is gone. Look at the page again.');
+      field = { objectId };
+    }
+
+    const { object } =
+      'objectId' in field
+        ? { object: field }
+        : await this.cdp.send<{ object: RemoteObject }>('DOM.resolveNode', field);
+    const { result } = await this.cdp.send<EvaluateResult<boolean>>('Runtime.callFunctionOn', {
+      objectId: object.objectId,
+      functionDeclaration: 'function () { return this.multiple; }',
+      returnByValue: true,
+    });
+    if (paths.length > 1 && !result.value) {
+      throw new Error('Not done: this field takes one file at a time. Upload them one by one.');
+    }
+    await this.cdp.send('DOM.setFileInputFiles', { files: [...paths], ...field });
+    await this.settle();
+  }
+
+  async fileFields(): Promise<number> {
+    return this.evaluate<number>(`(${FILE_FIELDS_SCRIPT})().length`);
+  }
+
+  /**
+   * Do something that may open the system's file picker, without letting it open. Resolves with the
+   * file field that asked for it, if one did.
+   */
+  private async catchFilePicker(act: () => Promise<void>): Promise<number | undefined> {
+    let field: number | undefined;
+    const onOpened = (params: unknown) => {
+      field = (params as { backendNodeId?: number }).backendNodeId;
+    };
+    this.cdp.on('Page.fileChooserOpened', onOpened);
+    await this.cdp.send('Page.setInterceptFileChooserDialog', { enabled: true });
+    try {
+      await act();
+      return field;
+    } finally {
+      this.cdp.off('Page.fileChooserOpened', onOpened);
+      await this.cdp
+        .send('Page.setInterceptFileChooserDialog', { enabled: false })
+        .catch(() => undefined);
+    }
+  }
+
+  async pageText(): Promise<string> {
+    return this.evaluate<string>('document.body ? document.body.innerText : ""');
+  }
+
+  async pageStatus(): Promise<number | undefined> {
+    const status = await this.evaluate<number>(
+      'performance.getEntriesByType("navigation")[0]?.responseStatus ?? 0',
+    );
+    return status || undefined;
   }
 
   async currentUrl(): Promise<string> {
@@ -369,6 +507,50 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
       if (Date.now() >= deadline) return null;
       await sleep(200);
     }
+  }
+
+  async hasSignInForm(options: { waitMs?: number } = {}): Promise<boolean> {
+    await this.init();
+    // A lone password field may confirm something sensitive rather than sign in.
+    return (await this.findSignInForm(options.waitMs ?? 0, (form) => form.username)) !== null;
+  }
+
+  /**
+   * Sign in with the form on the page, once: a wrong password is never sent twice, so an account
+   * does not get locked. Handles both fields on one page and the login first, then the password.
+   */
+  async signIn(credentials: SignInCredentials): Promise<SignInResult | null> {
+    await this.init();
+    const { site, username, password } = credentials;
+    let form = await this.findSignInForm(0);
+    if (!form?.username) return null;
+
+    if (form.step === 'username') {
+      if (!(await this.fillField('username', username, site))) return { status: 'incomplete' };
+      await this.submitSignIn();
+      form = await this.findSignInForm(10_000, (found) => found.step === 'password');
+      if (!form) {
+        return { status: (await this.signInChallenge()) ? 'needs-user' : 'incomplete' };
+      }
+    }
+    if (form.username && !(await this.fillField('username', username, site))) {
+      return { status: 'incomplete' };
+    }
+    if (!(await this.fillField('password', password, site))) return { status: 'incomplete' };
+    await this.submitSignIn();
+
+    // Signed in once the form stays away: a page that reloads with an error shows it again.
+    const deadline = Date.now() + 12_000;
+    let away = 0;
+    while (Date.now() < deadline) {
+      await sleep(400);
+      if (this.loading) await this.waitForLoad();
+      const shown = await this.evaluate<SignInForm | null>(FIND_SIGN_IN_SCRIPT).catch(() => 'busy');
+      away = shown === null ? away + 1 : 0;
+      if (away >= 3) break;
+    }
+    if (await this.signInChallenge()) return { status: 'needs-user' };
+    return { status: away >= 3 ? 'signed-in' : 'rejected' };
   }
 
   // ── pixel-level access, for the Dexter mouse model ──────────────────────
@@ -516,6 +698,53 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
       }
     }
     return null;
+  }
+
+  private async findSignInForm(
+    waitMs: number,
+    wanted: (form: SignInForm) => boolean = () => true,
+  ): Promise<SignInForm | null> {
+    const deadline = Date.now() + waitMs;
+    for (;;) {
+      // The page may be on its way to another one: look again.
+      const form = await this.evaluate<SignInForm | null>(FIND_SIGN_IN_SCRIPT).catch(() => null);
+      if (form && wanted(form)) return form;
+      if (Date.now() >= deadline) return null;
+      await sleep(200);
+    }
+  }
+
+  /** Type into a field of the sign-in form; false when it cannot be done safely. */
+  private async fillField(
+    field: 'username' | 'password',
+    value: string,
+    site: string,
+  ): Promise<boolean> {
+    const focused = await this.evaluate<boolean>(focusFieldScript(field, site)).catch(() => false);
+    if (!focused) return false;
+    await this.cdp.send('Input.insertText', { text: value });
+    return true;
+  }
+
+  private async submitSignIn(): Promise<void> {
+    // Some sites enable the button a moment after the last field is filled in.
+    const deadline = Date.now() + 1500;
+    for (;;) {
+      const state = await this.evaluate<'sent' | 'wait' | 'none'>(SUBMIT_SIGN_IN_SCRIPT).catch(
+        () => 'sent' as const, // the click left the page before it could answer
+      );
+      if (state === 'sent') break;
+      if (state === 'none' || Date.now() >= deadline) {
+        await this.pressKey('Enter');
+        break;
+      }
+      await sleep(100);
+    }
+    await this.settle();
+  }
+
+  private async signInChallenge(): Promise<boolean> {
+    return this.evaluate<boolean>(SIGN_IN_CHALLENGE_SCRIPT).catch(() => false);
   }
 
   private requireElement(ref: number): SnapshotElement {

@@ -1,5 +1,6 @@
 import type { CookieRefusal } from './consent';
 import type { KeyName } from './keys';
+import type { SignInCredentials, SignInResult } from './sign-in';
 
 /** One element of a page snapshot that the agent can refer to by its `ref` number. */
 export interface SnapshotElement {
@@ -9,6 +10,8 @@ export interface SnapshotElement {
   /** Chrome's backend DOM node id, used to act on the element. Never shown to the model. */
   backendNodeId: number;
   value?: string;
+  /** For a box or a switch: whether it is on. Missing when it is neither (mixed) or unknown. */
+  checked?: boolean;
 }
 
 /** What the agent sees of a page (ADR-004). */
@@ -21,6 +24,8 @@ export interface PageSnapshot {
   elements: Map<number, SnapshotElement>;
   /** Rough token count of `text`. */
   tokens: number;
+  /** Lines of the page that did not fit in `text`. */
+  omittedLines?: number;
 }
 
 export type ScrollDirection = 'up' | 'down';
@@ -39,7 +44,8 @@ export interface TypeOptions {
 export interface BrowserDriver {
   navigate(url: string): Promise<void>;
   snapshot(): Promise<PageSnapshot>;
-  click(ref: number): Promise<void>;
+  /** `refuseFilePicker`: fail, rather than open the system's file picker, if the click asks for one. */
+  click(ref: number, options?: { refuseFilePicker?: boolean }): Promise<void>;
   type(ref: number, text: string, options?: TypeOptions): Promise<void>;
   select(ref: number, value: string): Promise<void>;
   press(key: KeyName): Promise<void>;
@@ -51,11 +57,29 @@ export interface BrowserDriver {
   /** The element a ref pointed to in the latest snapshot, if any. */
   element(ref: number): SnapshotElement | undefined;
   currentUrl(): Promise<string>;
+  /** All the visible text of the page, however long, to look something up in it. */
+  pageText?(): Promise<string>;
+  /**
+   * Give files of this PC to the page: through the element `ref` (a file field, or the button that
+   * opens a file picker), or through the page's only file field, even if it is hidden.
+   */
+  upload?(paths: readonly string[], ref?: number): Promise<void>;
+  /** How many file fields the page has, hidden ones included. */
+  fileFields?(): Promise<number>;
+  /** HTTP status the current page was served with; undefined when it is not known. */
+  pageStatus?(): Promise<number | undefined>;
   /**
    * Close a cookie banner with its most privacy-preserving button, waiting up to `waitMs` for one
    * to appear. Optional: drivers that cannot look into the page leave banners to the model.
    */
   refuseCookies?(options?: { waitMs?: number }): Promise<CookieRefusal | null>;
+  /** Whether the page shows a sign-in form, waiting up to `waitMs` for one to appear. */
+  hasSignInForm?(options?: { waitMs?: number }): Promise<boolean>;
+  /**
+   * Fill in and send the page's sign-in form. The credentials are typed only on their site, over
+   * https (or on this machine). Null when the page shows no sign-in form.
+   */
+  signIn?(credentials: SignInCredentials): Promise<SignInResult | null>;
 }
 
 /** A rectangle in CSS pixels of the viewport. */
