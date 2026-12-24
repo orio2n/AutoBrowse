@@ -83,6 +83,10 @@ export const IPC = {
   connectorsUpdate: 'connectors:update',
   connectorsDelete: 'connectors:delete',
   connectorsChanged: 'connectors:changed',
+  mcpState: 'mcp:state',
+  mcpChanged: 'mcp:changed',
+  mcpCopySetup: 'mcp:copy-setup',
+  mcpRenewToken: 'mcp:renew-token',
   runGoal: 'agent:run',
   planGoal: 'agent:plan',
   pauseGoal: 'agent:pause',
@@ -104,6 +108,19 @@ export interface ConnectorView {
   files: number;
   images: number;
 }
+
+/** The MCP server that lets other apps of this PC, such as Claude Code, start runs. */
+export interface McpView {
+  running: boolean;
+  url: string;
+  /** Why it could not start. */
+  error?: string;
+  /** When an app last called it, since AutoBrowse opened. */
+  lastCallAt?: string;
+}
+
+/** What to give the other app: a command for Claude Code, or a `.mcp.json` file. */
+export type McpSetup = 'command' | 'json';
 
 export interface FolderPlace {
   name: string;
@@ -291,6 +308,8 @@ export interface Preferences {
   sitePauseSeconds: number;
   /** Time between two rows of an automation's table. 0: no pause. */
   rowPauseSeconds: number;
+  /** Let other apps of this PC start runs over MCP. Off unless the user turns it on. */
+  mcpServer: boolean;
 }
 
 /** A stored secret as the UI sees it: never its value. */
@@ -754,6 +773,13 @@ export interface AutoBrowseApi {
   updateConnector(id: string, patch: { name?: string; enabled?: boolean }): Promise<void>;
   deleteConnector(id: string): Promise<void>;
   onConnectorsChanged(listener: (connectors: ConnectorView[]) => void): () => void;
+
+  mcpState(): Promise<McpView>;
+  onMcpChanged(listener: (state: McpView) => void): () => void;
+  /** Copy how to connect another app. It holds the access key, so the UI never receives it. */
+  copyMcpSetup(setup: McpSetup): Promise<void>;
+  /** Replace the access key: apps connected with the old one lose access. */
+  renewMcpToken(): Promise<void>;
 
   runGoal(goal: string, options?: RunGoalOptions): Promise<void>;
   /** Ask the model for a plan of the goal; rejects with a readable error. */

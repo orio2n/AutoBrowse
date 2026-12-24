@@ -15,7 +15,7 @@ import { CLOUD_PROVIDERS } from '@autobrowse/inference';
 import { errorMessage } from '@autobrowse/shared';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { app, dialog, ipcMain, type WebContents } from 'electron';
+import { app, clipboard, dialog, ipcMain, type WebContents } from 'electron';
 import {
   IPC,
   type AccountInput,
@@ -40,6 +40,7 @@ import type { AutomationBrowser } from './automation-browser';
 import { describeNode } from './blocks';
 import type { ConnectorStore } from './connectors';
 import type { DexterService } from './dexter';
+import type { McpService } from './mcp-server';
 import type { ModelService } from './models';
 import { dataDir } from './paths';
 import type { PreferencesStore } from './preferences';
@@ -111,6 +112,9 @@ const HANDLED_CHANNELS = [
   IPC.connectorsThumbnail,
   IPC.connectorsUpdate,
   IPC.connectorsDelete,
+  IPC.mcpState,
+  IPC.mcpCopySetup,
+  IPC.mcpRenewToken,
 ];
 const LISTENED_CHANNELS = [
   IPC.setBounds,
@@ -151,7 +155,7 @@ function isSource(value: unknown): value is ModelSourceView {
 }
 
 /** A start page for an automation: http(s) only, so a saved automation cannot open file:// pages. */
-function readStartUrl(value: unknown): string | undefined {
+export function readStartUrl(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.trim()) return undefined;
   // A {{column}} is filled in, then checked, when it runs.
   if (/\{\{[^{}]+\}\}/.test(value)) return value.trim().slice(0, 500);
@@ -193,12 +197,13 @@ export interface Services {
   workflows: WorkflowEngine;
   tables: TableStore;
   connectors: ConnectorStore;
+  mcp: McpService;
 }
 
 /** Wire the UI to the automation browser, the models and the agent. Call once per window. */
 export function registerIpc(ui: WebContents, services: Services): void {
   const { browser, models, dexter, sessions, automations, agent, preferences } = services;
-  const { secrets, accounts, workflows, tables, connectors } = services;
+  const { secrets, accounts, workflows, tables, connectors, mcp } = services;
   for (const channel of HANDLED_CHANNELS) ipcMain.removeHandler(channel);
   for (const channel of LISTENED_CHANNELS) ipcMain.removeAllListeners(channel);
 
@@ -388,6 +393,19 @@ export function registerIpc(ui: WebContents, services: Services): void {
     if (!ui.isDestroyed()) ui.send(IPC.connectorsChanged, list);
   });
   ui.once('destroyed', unsubscribeConnectors);
+
+  ipcMain.handle(IPC.mcpState, (event) => (fromUi(event) ? mcp.state() : undefined));
+  // The setup holds the access key: it goes to the clipboard, never to the UI.
+  ipcMain.handle(IPC.mcpCopySetup, (event, setup: unknown) => {
+    if (fromUi(event)) clipboard.writeText(mcp.setup(setup === 'json' ? 'json' : 'command'));
+  });
+  ipcMain.handle(IPC.mcpRenewToken, (event) => {
+    if (fromUi(event)) mcp.renewToken();
+  });
+  const unsubscribeMcp = mcp.onChange((state) => {
+    if (!ui.isDestroyed()) ui.send(IPC.mcpChanged, state);
+  });
+  ui.once('destroyed', unsubscribeMcp);
 
   const unsubscribeAccounts = accounts.onChange((list) => {
     if (!ui.isDestroyed()) ui.send(IPC.accountsChanged, list);

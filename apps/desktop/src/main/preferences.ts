@@ -8,6 +8,7 @@ const DEFAULTS: Preferences = {
   runInBackground: true,
   sitePauseSeconds: 2,
   rowPauseSeconds: 5,
+  mcpServer: false,
 };
 
 /** Longer pauses between pages would look like a page that does not load. */
@@ -20,7 +21,7 @@ function seconds(value: unknown, max: number, fallback: number): number {
     : fallback;
 }
 
-/** App-wide preferences from Settings: theme, language, running in the background and pauses. */
+/** App-wide preferences from Settings: theme, language, running in the background, pauses and MCP. */
 export class PreferencesStore {
   private value: Preferences;
   private listeners = new Set<(value: Preferences) => void>();
@@ -33,6 +34,7 @@ export class PreferencesStore {
       runInBackground: stored.runInBackground ?? DEFAULTS.runInBackground,
       sitePauseSeconds: seconds(stored.sitePauseSeconds, MAX_SITE_PAUSE, DEFAULTS.sitePauseSeconds),
       rowPauseSeconds: seconds(stored.rowPauseSeconds, MAX_ROW_PAUSE, DEFAULTS.rowPauseSeconds),
+      mcpServer: stored.mcpServer === true,
     };
   }
 
@@ -47,6 +49,7 @@ export class PreferencesStore {
     if (typeof patch.runInBackground === 'boolean') {
       this.value.runInBackground = patch.runInBackground;
     }
+    if (typeof patch.mcpServer === 'boolean') this.value.mcpServer = patch.mcpServer;
     const { sitePauseSeconds, rowPauseSeconds } = this.value;
     this.value.sitePauseSeconds = seconds(patch.sitePauseSeconds, MAX_SITE_PAUSE, sitePauseSeconds);
     this.value.rowPauseSeconds = seconds(patch.rowPauseSeconds, MAX_ROW_PAUSE, rowPauseSeconds);

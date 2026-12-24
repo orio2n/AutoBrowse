@@ -31,3 +31,6 @@ Thumbs.db
 # Scratch files
 .tmp/
 .dev-data/
+
+# Holds the access key of the local MCP server
+.mcp.json

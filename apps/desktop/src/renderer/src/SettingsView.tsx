@@ -74,10 +74,11 @@ export function SettingsView() {
             onChange={(e) => void api.setPreferences({ runInBackground: e.target.checked })}
           />
           Keep AutoBrowse running in the tray when its window is closed, so scheduled automations
-          still run
+          and connected apps still work
         </label>
         <p className="hint">
-          Only while at least one automation is scheduled. Quit from the tray icon's menu.
+          Only while an automation is scheduled, or Claude Code is on in Connectors. Quit from the
+          tray icon's menu.
         </p>
       </section>
 

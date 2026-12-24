@@ -4,8 +4,9 @@ import { api } from './api';
 import { readable } from './errors';
 import { FolderPicker, FolderShape } from './FolderPicker';
 import { Group } from './Group';
+import { McpCard } from './McpCard';
 
-/** Connectors: what the agent may use besides web pages. Folders of this PC, for now. */
+/** Connectors: folders of this PC the agent may use, and other apps that may use AutoBrowse. */
 export function ConnectorsView({ onUse }: { onUse: (goal: string) => void }) {
   const [connectors, setConnectors] = useState<ConnectorView[]>([]);
   const [error, setError] = useState('');
@@ -68,6 +69,24 @@ export function ConnectorsView({ onUse }: { onUse: (goal: string) => void }) {
           reading a text file asks you first.
         </li>
         <li>It cannot change, move or delete your files.</li>
+      </ul>
+
+      <Group title="Use AutoBrowse from another app">
+        <div className="card-grid">
+          <McpCard />
+        </div>
+      </Group>
+      <ul className="facts">
+        <li>Only apps of this PC that have your access key can connect.</li>
+        <li>
+          They start runs and automations, answer the agent’s questions, and save automations. Every
+          risky action still waits for your OK here: another app cannot give it.
+        </li>
+        <li>
+          They see your automations with their results, and the runs they start. Claude Code sends
+          what it sees to Anthropic, even when your model runs on this PC.
+        </li>
+        <li>They never see your passwords, your secrets, or the goals you ran yourself.</li>
       </ul>
     </div>
   );

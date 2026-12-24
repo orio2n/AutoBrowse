@@ -8,6 +8,7 @@ import {
   type AutomationView,
   type BrowserState,
   type DexterView,
+  type McpView,
   type ModelsState,
   type Preferences,
   type SessionSummaryView,
@@ -92,6 +93,11 @@ const api: AutoBrowseApi = {
   updateConnector: (id, patch) => ipcRenderer.invoke(IPC.connectorsUpdate, id, patch),
   deleteConnector: (id) => ipcRenderer.invoke(IPC.connectorsDelete, id),
   onConnectorsChanged: (listener) => subscribe<ConnectorView[]>(IPC.connectorsChanged, listener),
+
+  mcpState: () => ipcRenderer.invoke(IPC.mcpState),
+  onMcpChanged: (listener) => subscribe<McpView>(IPC.mcpChanged, listener),
+  copyMcpSetup: (setup) => ipcRenderer.invoke(IPC.mcpCopySetup, setup),
+  renewMcpToken: () => ipcRenderer.invoke(IPC.mcpRenewToken),
 
   runGoal: (goal, options) => ipcRenderer.invoke(IPC.runGoal, goal, options),
   planGoal: (goal) => ipcRenderer.invoke(IPC.planGoal, goal),

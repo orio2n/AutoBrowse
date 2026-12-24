@@ -18,6 +18,9 @@ import { AutomationBrowser } from './automation-browser';
 import { ConnectorStore } from './connectors';
 import { DexterService } from './dexter';
 import { registerIpc } from './ipc';
+import { McpRuns } from './mcp-runs';
+import { McpService } from './mcp-server';
+import { buildMcpServer } from './mcp-tools';
 import { PreferencesStore } from './preferences';
 import { SecretVault } from './secrets';
 import { ModelService } from './models';
@@ -29,6 +32,7 @@ import {
   connectorsPath,
   dataDir,
   dexterSettingsPath,
+  mcpTokenPath,
   modelsDir,
   preferencesPath,
   providerKeysPath,
@@ -64,6 +68,13 @@ const accounts = new AccountVault(accountsPath(), new EncryptedStore(accountPass
 const connectors = new ConnectorStore(connectorsPath(), dataDir());
 const automations = new AutomationStore(automationsPath());
 const tables = new TableStore(automationTablesDir());
+const mcpRuns = new McpRuns();
+const mcp = new McpService(new EncryptedStore(mcpTokenPath()), () =>
+  buildMcpServer(mcpRuns, {
+    version: app.getVersion(),
+    secrets: () => [...secrets.reveal(), ...accounts.forRun().secrets],
+  }),
+);
 
 const icon = nativeImage.createFromPath(join(here, '../../resources/tray.png'));
 let mainWindow: BaseWindow | null = null;
@@ -165,6 +176,7 @@ function createWindow(): void {
     connectors,
     (event) => {
       if (!ui.webContents.isDestroyed()) ui.webContents.send(IPC.agentEvent, event);
+      mcpRuns.onAgentEvent(event);
       // A run waiting for the user while the window is hidden or in the background: tell them.
       if (event.type === 'request' && (!window.isVisible() || !window.isFocused())) {
         notify(
@@ -202,7 +214,9 @@ function createWindow(): void {
     connectors,
     workflows,
     tables,
+    mcp,
   });
+  const disconnectMcp = mcpRuns.connect({ agent, sessions, automations, workflows, tables });
 
   // Links in our own UI open in the user's default browser, never inside the app.
   ui.webContents.setWindowOpenHandler(({ url }) => {
@@ -215,21 +229,27 @@ function createWindow(): void {
   if (devServer) void ui.webContents.loadURL(devServer);
   else void ui.webContents.loadFile(join(here, '../renderer/index.html'));
 
-  // With scheduled automations, closing the window keeps AutoBrowse running in the tray.
+  // With scheduled automations, or other apps connected, closing the window keeps AutoBrowse
+  // running in the tray.
   window.on('close', (event) => {
-    if (quitting || !preferences.get().runInBackground || !scheduler?.hasSchedules()) return;
+    if (quitting || !preferences.get().runInBackground) return;
+    const scheduled = scheduler?.hasSchedules();
+    if (!scheduled && !mcp.state().running) return;
     event.preventDefault();
     window.hide();
     if (!toldAboutTray) {
       toldAboutTray = true;
       notify(
         'AutoBrowse keeps running',
-        'Your scheduled automations run from the tray icon. Quit from its menu to stop them.',
+        scheduled
+          ? 'Your scheduled automations run from the tray icon. Quit from its menu to stop them.'
+          : 'Other apps can still start runs. Quit from the menu of the tray icon to stop this.',
       );
     }
   });
 
   window.on('closed', () => {
+    disconnectMcp();
     agent.stop();
     scheduler?.dispose();
     scheduler = null;
@@ -268,6 +288,8 @@ void app.whenReady().then(() => {
   updateTray();
   void models.init();
   void dexter.init();
+  void mcp.setEnabled(preferences.get().mcpServer);
+  preferences.onChange(({ mcpServer }) => void mcp.setEnabled(mcpServer));
   app.on('activate', showWindow);
 });
 
@@ -280,6 +302,7 @@ app.on('before-quit', () => {
 });
 
 app.on('will-quit', () => {
+  void mcp.setEnabled(false);
   void models.dispose();
   // The Dexter server is a child process: never leave it running after the app.
   void dexter.dispose();

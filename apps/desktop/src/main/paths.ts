@@ -51,6 +51,11 @@ export function connectorsPath(): string {
   return join(dataDir(), 'connectors.json');
 }
 
+/** The key other apps need to start runs over MCP, encrypted with the OS key store. */
+export function mcpTokenPath(): string {
+  return join(dataDir(), 'mcp-token.json');
+}
+
 /** API keys of cloud providers, encrypted with the OS key store. */
 export function providerKeysPath(): string {
   return join(dataDir(), 'provider-keys.json');
