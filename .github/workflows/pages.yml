@@ -1,0 +1,36 @@
+name: Website
+
+# Publishes docs/index.html and its images to GitHub Pages. Needs, once, in the repository:
+# Settings → Pages → Source: GitHub Actions.
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/index.html
+      - docs/assets/**
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+      # Only the website: the other files of docs/ are for contributors.
+      - run: mkdir _site && cp -r docs/index.html docs/assets _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/deploy-pages@v4
+        id: deployment

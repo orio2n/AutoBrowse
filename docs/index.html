@@ -1,0 +1,1056 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AutoBrowse: web automations on your own computer</title>
+    <meta
+      name="description"
+      content="Say what you want in a sentence. A small AI running on your PC turns it into blocks you can read, edit, run and schedule. Free and open source."
+    />
+    <link rel="canonical" href="https://orio2n.github.io/AutoBrowse/" />
+    <link rel="icon" href="assets/logo.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#ef7a3d" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://orio2n.github.io/AutoBrowse/" />
+    <meta property="og:title" content="AutoBrowse: web automations on your own computer" />
+    <meta
+      property="og:description"
+      content="Say what you want in a sentence. A small AI running on your PC turns it into blocks you can read, edit, run and schedule."
+    />
+    <meta
+      property="og:image"
+      content="https://orio2n.github.io/AutoBrowse/assets/screenshot-automations.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --orange: #ef7a3d;
+        --black: #1f1e1c;
+        --bg: light-dark(#ffffff, #171614);
+        --ink: light-dark(#1f1e1c, #eceae5);
+        --muted: light-dark(#625e57, #a8a399);
+        --line: light-dark(#dedbd5, #37342f);
+        --link: light-dark(#b4481a, #f39461);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+        -webkit-text-size-adjust: 100%;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+      }
+
+      h1,
+      h2,
+      h3,
+      p,
+      ol,
+      ul,
+      dl,
+      dd,
+      figure {
+        margin: 0;
+        padding: 0;
+      }
+
+      ol,
+      ul {
+        list-style: none;
+      }
+
+      h1,
+      h2 {
+        letter-spacing: -0.028em;
+        text-wrap: balance;
+      }
+
+      h2 {
+        font-size: clamp(28px, 3.6vw, 40px);
+        font-weight: 720;
+        line-height: 1.12;
+      }
+
+      h3 {
+        font-size: 19px;
+        line-height: 1.35;
+      }
+
+      a {
+        color: var(--link);
+        text-underline-offset: 3px;
+      }
+
+      :focus-visible {
+        outline: 3px solid var(--link);
+        outline-offset: 3px;
+      }
+
+      code {
+        font-family: ui-monospace, 'Cascadia Code', 'SF Mono', Consolas, monospace;
+        font-size: 0.9em;
+      }
+
+      .sprite {
+        display: none;
+      }
+
+      .icon {
+        width: 20px;
+        height: 20px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .wrap {
+        width: min(1120px, 100% - 48px);
+        margin-inline: auto;
+      }
+
+      section {
+        padding-block: clamp(56px, 8vw, 104px) 0;
+      }
+
+      .lead {
+        max-width: 60ch;
+        margin-top: 16px;
+        color: var(--muted);
+      }
+
+      /* ── top: a sentence becomes blocks ───────────────────── */
+
+      .top {
+        padding-bottom: 64px;
+        background: var(--orange);
+        color: var(--black);
+      }
+
+      .top :focus-visible {
+        outline-color: var(--black);
+      }
+
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 28px;
+        padding-block: 20px;
+      }
+
+      .bar a {
+        color: inherit;
+        font-size: 16px;
+        font-weight: 550;
+        text-decoration: none;
+      }
+
+      .bar a:hover {
+        text-decoration: underline;
+      }
+
+      .bar .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-right: auto;
+        font-size: 19px;
+        font-weight: 720;
+      }
+
+      h1 {
+        max-width: 24ch;
+        margin-top: clamp(24px, 4vw, 48px);
+        font-size: clamp(38px, 6.2vw, 72px);
+        font-weight: 760;
+        line-height: 1.03;
+      }
+
+      .pitch {
+        max-width: 54ch;
+        margin-top: 20px;
+        font-size: 20px;
+        line-height: 1.5;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+        margin-top: 28px;
+      }
+
+      .button {
+        padding: 12px 20px;
+        border: 2px solid var(--black);
+        border-radius: 8px;
+        background: var(--black);
+        color: #ffffff;
+        font: inherit;
+        font-weight: 620;
+        line-height: 1.3;
+        text-decoration: none;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+
+      .button:hover {
+        background: #000000;
+      }
+
+      .button.plain {
+        background: transparent;
+        color: var(--black);
+      }
+
+      .button.plain:hover {
+        background: #ffffff40;
+      }
+
+      .stage {
+        margin-top: 16px;
+        font-size: 15px;
+      }
+
+      .sentence {
+        display: flex;
+        align-items: center;
+        gap: 24px;
+        margin-top: clamp(36px, 5vw, 56px);
+        padding: 22px 24px;
+        border-radius: 12px;
+        background: #ffffff;
+      }
+
+      .sentence p {
+        flex: 1;
+        font-size: clamp(18px, 2vw, 23px);
+        line-height: 1.5;
+      }
+
+      .sentence mark {
+        border-bottom: 2px solid var(--orange);
+        background: transparent;
+        color: inherit;
+        transition: background-color 0.2s;
+      }
+
+      .sentence mark.on {
+        background: #fbd5bf;
+      }
+
+      .chain {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 20px;
+        margin-top: 20px;
+      }
+
+      .chain li {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 16px;
+        border-radius: 12px;
+        background: #ffffff;
+        font-size: 15px;
+        line-height: 1.45;
+        transition: box-shadow 0.2s;
+      }
+
+      /* The line that joins a block to the next one. */
+      .chain li:not(:last-child)::after {
+        content: '';
+        position: absolute;
+        top: 26px;
+        left: 100%;
+        width: 20px;
+        height: 2px;
+        background: var(--black);
+      }
+
+      .chain li.on {
+        box-shadow: 0 0 0 3px var(--black);
+      }
+
+      .chain strong {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .chain .detail {
+        color: #625e57;
+        overflow-wrap: anywhere;
+      }
+
+      .chain .result {
+        margin-top: auto;
+        padding-top: 8px;
+        color: #23663f;
+        font-weight: 620;
+      }
+
+      .chain li.waiting .result {
+        visibility: hidden;
+      }
+
+      .note {
+        max-width: 70ch;
+        margin-top: 20px;
+        font-size: 16px;
+      }
+
+      /* ── who does what ────────────────────────────────────── */
+
+      .jobs {
+        width: 100%;
+        margin-top: 36px;
+        border-collapse: collapse;
+      }
+
+      .jobs th,
+      .jobs td {
+        width: 50%;
+        padding: 14px 32px 14px 0;
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+        vertical-align: top;
+      }
+
+      .jobs th {
+        border-bottom: 2px solid var(--ink);
+        font-size: 19px;
+      }
+
+      /* ── pictures of the app ──────────────────────────────── */
+
+      .shot {
+        display: block;
+        width: 100%;
+        height: auto;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+      }
+
+      .shot.home {
+        margin-top: 36px;
+        aspect-ratio: 1783 / 870;
+        object-fit: cover;
+        object-position: top;
+      }
+
+      /* ── examples ─────────────────────────────────────────── */
+
+      .examples {
+        margin-top: 28px;
+      }
+
+      .examples li {
+        display: grid;
+        grid-template-columns: 5fr 7fr;
+        gap: 8px 32px;
+        align-items: center;
+        padding-block: 20px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .examples p {
+        color: var(--muted);
+        font-size: 16px;
+      }
+
+      .steps {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 10px;
+        align-items: center;
+        /* Hides the line before a step that starts a new row. */
+        overflow: clip;
+        font-size: 15px;
+      }
+
+      .steps span {
+        padding: 5px 11px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+      }
+
+      .steps span + span::before {
+        content: '';
+        display: inline-block;
+        width: 10px;
+        height: 1px;
+        margin-left: -22px;
+        margin-right: 12px;
+        vertical-align: middle;
+        background: var(--muted);
+      }
+
+      /* ── two columns: safety, models ──────────────────────── */
+
+      .split {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 36px 64px;
+        align-items: center;
+      }
+
+      .split.models {
+        grid-template-columns: 5fr 7fr;
+      }
+
+      .facts {
+        display: grid;
+        gap: 16px;
+        margin-top: 28px;
+      }
+
+      .facts dt {
+        font-weight: 660;
+      }
+
+      .facts dd {
+        color: var(--muted);
+        font-size: 16px;
+      }
+
+      .ask {
+        padding: clamp(24px, 4vw, 48px);
+        border-radius: 12px;
+        background: var(--orange);
+        color: var(--black);
+      }
+
+      .ask-card {
+        padding: 20px;
+        border-radius: 12px;
+        background: #fff6ea;
+        line-height: 1.5;
+      }
+
+      .ask-card strong {
+        display: block;
+        font-size: 19px;
+      }
+
+      .ask-buttons {
+        display: flex;
+        gap: 10px;
+        margin-top: 14px;
+      }
+
+      .ask-buttons span {
+        padding: 8px 16px;
+        border: 1px solid #b4481a;
+        border-radius: 8px;
+        background: #b4481a;
+        color: #ffffff;
+        font-size: 16px;
+      }
+
+      .ask-buttons span + span {
+        border-color: #d8c3a5;
+        background: transparent;
+        color: var(--black);
+      }
+
+      .ask figcaption {
+        margin-top: 16px;
+        font-size: 16px;
+      }
+
+      /* ── install ──────────────────────────────────────────── */
+
+      .install {
+        margin-top: clamp(56px, 8vw, 104px);
+        padding-block: clamp(48px, 7vw, 88px);
+        background: var(--black);
+        color: #f3f1ec;
+        --muted: #b9b4aa;
+        --link: #f39461;
+        --line: #45413b;
+      }
+
+      .install .split {
+        align-items: start;
+      }
+
+      .install ol {
+        display: grid;
+        gap: 18px;
+        margin-top: 28px;
+        padding-left: 22px;
+        list-style: decimal;
+      }
+
+      .install li::marker {
+        color: var(--orange);
+        font-weight: 700;
+      }
+
+      .install li {
+        padding-left: 6px;
+      }
+
+      .terminal {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+      }
+
+      .terminal-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        min-height: 48px;
+        padding: 6px 8px 6px 18px;
+        border-bottom: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 15px;
+      }
+
+      .terminal button {
+        padding: 6px 14px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        background: transparent;
+        color: #f3f1ec;
+        font: inherit;
+        cursor: pointer;
+      }
+
+      .terminal button:hover {
+        border-color: var(--orange);
+      }
+
+      pre {
+        margin: 0;
+        padding: 18px;
+        overflow-x: auto;
+        line-height: 1.8;
+      }
+
+      /* ── questions ────────────────────────────────────────── */
+
+      .questions {
+        max-width: 760px;
+        margin-top: 24px;
+      }
+
+      details {
+        border-bottom: 1px solid var(--line);
+      }
+
+      summary {
+        padding-block: 16px;
+        font-weight: 620;
+        cursor: pointer;
+      }
+
+      details p {
+        max-width: 64ch;
+        padding-bottom: 18px;
+        color: var(--muted);
+      }
+
+      footer {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 28px;
+        margin-top: clamp(56px, 8vw, 104px);
+        padding-block: 28px;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 16px;
+      }
+
+      footer span {
+        margin-right: auto;
+      }
+
+      @media (max-width: 960px) {
+        .chain {
+          grid-template-columns: 1fr;
+          gap: 14px;
+        }
+
+        .chain li:not(:last-child)::after {
+          top: 100%;
+          left: 25px;
+          width: 2px;
+          height: 14px;
+        }
+
+        .split,
+        .split.models {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      @media (max-width: 680px) {
+        .wrap {
+          width: calc(100% - 36px);
+        }
+
+        .bar {
+          gap: 20px;
+        }
+
+        .bar .extra {
+          display: none;
+        }
+
+        .sentence {
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 16px;
+        }
+
+        .examples li {
+          grid-template-columns: 1fr;
+        }
+
+        /* The whole window would be too small to read: show its automation. */
+        .shot.home {
+          aspect-ratio: 388 / 405;
+          object-position: 25% top;
+          object-view-box: inset(450px 1035px 225px 360px);
+        }
+
+        .jobs th,
+        .jobs td {
+          padding-right: 16px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+
+        * {
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3.5 2" />
+      </symbol>
+      <symbol id="open" viewBox="0 0 24 24"><path d="M6 18 18 6M8 6h10v10" /></symbol>
+      <symbol id="read" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h9" /></symbol>
+      <symbol id="if" viewBox="0 0 24 24"><path d="m12 3 9 9-9 9-9-9z" /></symbol>
+      <symbol id="bell" viewBox="0 0 24 24">
+        <path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4" />
+      </symbol>
+    </svg>
+
+    <div class="top">
+      <header class="wrap bar">
+        <a class="brand" href="#top" id="top">
+          <svg width="30" height="26" viewBox="33 50 74 64" aria-hidden="true">
+            <g
+              fill="none"
+              stroke="currentColor"
+              stroke-width="8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="m38 56 14 11-14 11" />
+              <path d="m58 56 14 11-14 11" />
+            </g>
+            <path d="M80 70v34l8-8 6 14 6-3-6-13h11z" fill="currentColor" />
+          </svg>
+          AutoBrowse</a
+        >
+        <a class="extra" href="#examples">Examples</a>
+        <a class="extra" href="#safety">Safety</a>
+        <a href="#install">Install</a>
+        <a href="https://github.com/orio2n/AutoBrowse">GitHub</a>
+      </header>
+
+      <div class="wrap">
+        <h1>Create web automations on your own computer</h1>
+        <p class="pitch">
+          Say what you want in a sentence. A small AI running on your PC turns it into blocks you
+          can read, edit, run and schedule.
+        </p>
+        <div class="actions">
+          <a class="button" href="#install">Install from source</a>
+          <a class="button plain" href="https://github.com/orio2n/AutoBrowse">See the code</a>
+        </div>
+        <p class="stage">Free and open source. Early development: no installer yet.</p>
+
+        <div class="sentence">
+          <p>
+            <mark data-block="0">Every weekday at 8:30</mark>, check the
+            <mark data-block="2">price</mark> of the lamp on
+            <mark data-block="1">shop.example/lamp</mark> and
+            <mark data-block="4">tell me</mark> when it is <mark data-block="3">under 30 €</mark>
+          </p>
+          <button type="button" class="button" id="run" hidden>Run the example</button>
+        </div>
+        <ol class="chain" aria-label="The blocks this sentence becomes, with the result of a run">
+          <li>
+            <strong
+              ><svg class="icon" aria-hidden="true"><use href="#clock" /></svg>When</strong
+            >
+            <span class="detail">At 08:30, Monday to Friday</span>
+            <span class="result">It is 08:30</span>
+          </li>
+          <li>
+            <strong
+              ><svg class="icon" aria-hidden="true"><use href="#open" /></svg>Open a page</strong
+            >
+            <span class="detail">shop.example/lamp</span>
+            <span class="result">Opened</span>
+          </li>
+          <li>
+            <strong
+              ><svg class="icon" aria-hidden="true"><use href="#read" /></svg>Get
+              information</strong
+            >
+            <span class="detail">price</span>
+            <span class="result">27.90 €</span>
+          </li>
+          <li>
+            <strong
+              ><svg class="icon" aria-hidden="true"><use href="#if" /></svg>Only continue
+              if…</strong
+            >
+            <span class="detail">price is below 30</span>
+            <span class="result">It is: go on</span>
+          </li>
+          <li>
+            <strong
+              ><svg class="icon" aria-hidden="true"><use href="#bell" /></svg>Notify me</strong
+            >
+            <span class="detail">The lamp costs {{price}}</span>
+            <span class="result">The lamp costs 27.90 €</span>
+          </li>
+        </ol>
+        <p class="note">
+          Once the blocks are written, each run asks the AI one thing: what is the price? Plain code
+          does the rest.
+        </p>
+      </div>
+    </div>
+
+    <main class="wrap">
+      <section>
+        <h2>Small jobs for a small AI</h2>
+        <p class="lead">
+          AI agents have to find their own way through twenty steps, and small models get lost. On
+          our bench, a 7B model working like that finished 15 of 35 runs. AutoBrowse asks it short
+          questions instead, and leaves the order to you.
+        </p>
+        <table class="jobs">
+          <thead>
+            <tr>
+              <th scope="col">The AI</th>
+              <th scope="col">You and the code</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>finds “Email” or “the sign-up button” on a page</td>
+              <td>choose the blocks and their order</td>
+            </tr>
+            <tr>
+              <td>answers “is it in stock?”</td>
+              <td>compare numbers and decide whether to go on</td>
+            </tr>
+            <tr>
+              <td>copies a price, a date or opening hours</td>
+              <td>check that they really are on the page</td>
+            </tr>
+            <tr>
+              <td>sums up a short text</td>
+              <td>schedule, repeat for each row, notify and export</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2>You check the blocks before anything runs</h2>
+        <p class="lead">
+          Reword them, move them or add your own. Before you save, the app lists what the AI may
+          have made up, such as an address that was not in your sentence.
+        </p>
+        <img
+          class="shot home"
+          src="assets/screenshot-automations.png"
+          width="1783"
+          height="1080"
+          alt="The home of AutoBrowse: a box that asks what you want to automate, examples to start from, and a saved automation that watches the price of a lamp, with its blocks and its last result."
+        />
+      </section>
+
+      <section id="examples">
+        <h2>Four automations to start from</h2>
+        <ul class="examples">
+          <li>
+            <div>
+              <h3>Watch a price</h3>
+              <p>Checked every day. You hear about it when it drops.</p>
+            </div>
+            <div class="steps">
+              <span>Open a page</span><span>Get the price</span><span>Only if below</span
+              ><span>Notify me</span>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Fill in a form for each person</h3>
+              <p>One run per row of a CSV file. Each sending waits for your OK.</p>
+            </div>
+            <div class="steps">
+              <span>Open a page</span><span>Fill in fields</span><span>Click Send</span>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Collect information from many pages</h3>
+              <p>A list of addresses in, a table out, as CSV or JSON.</p>
+            </div>
+            <div class="steps">
+              <span>Open each page</span><span>Get phone and opening hours</span>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Morning summary</h3>
+              <p>A page summed up in a few sentences, on weekdays at 8:00.</p>
+            </div>
+            <div class="steps">
+              <span>Open a page</span><span>Summarize</span><span>Notify me</span>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <section id="safety" class="split">
+        <figure class="ask">
+          <div class="ask-card">
+            <strong>This may not be reversible</strong>
+            Click “Send”
+            <div class="ask-buttons"><span>Allow once</span><span>Refuse</span></div>
+          </div>
+          <figcaption>
+            A run stops here until you answer, even when it started by itself.
+          </figcaption>
+        </figure>
+        <div>
+          <h2>It asks before anything risky</h2>
+          <dl class="facts">
+            <div>
+              <dt>Sending, paying, deleting</dt>
+              <dd>
+                A button that looks like one of these waits for your OK, every time. Labels are
+                recognised in English and French so far.
+              </dd>
+            </div>
+            <div>
+              <dt>Passwords</dt>
+              <dd>
+                Kept encrypted, typed by the browser on their own site only, and never shown to the
+                AI.
+              </dd>
+            </div>
+            <div>
+              <dt>Your data</dt>
+              <dd>
+                No account and no telemetry. The AI runs on your PC, unless you choose to connect a
+                cloud provider.
+              </dd>
+            </div>
+            <div>
+              <dt>Cookie banners</dt>
+              <dd>Refused for you, and the log says so.</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="split models">
+        <div>
+          <h2>It picks a model that fits your PC</h2>
+          <p class="lead">
+            AutoBrowse looks at your memory and graphics card, then recommends a model to download
+            in one click. On most PCs that is Qwen3 4B, at 2.5 GB.
+          </p>
+          <p class="lead">
+            Already running Ollama, LM Studio or llama.cpp? Give the app its address instead.
+          </p>
+        </div>
+        <img
+          class="shot"
+          src="assets/screenshot-models.png"
+          width="1783"
+          height="1080"
+          loading="lazy"
+          alt="The Models section: the detected graphics card, the recommended model with its download button, and a catalog of other models."
+        />
+      </section>
+    </main>
+
+    <div class="install" id="install">
+      <div class="wrap split">
+        <div>
+          <h2>Install from source</h2>
+          <p class="lead">
+            You need <a href="https://nodejs.org/">Node.js</a> 22 or later, and Git. A graphics card
+            helps but is not required.
+          </p>
+          <ol>
+            <li>Run these commands. The app opens.</li>
+            <li>Download the model it recommends.</li>
+            <li>
+              Press <strong>Try the demo</strong>, then <strong>Save and run</strong>. It runs on a
+              small shop built into the app, so nothing real is sent.
+            </li>
+            <li>Describe your own automation.</li>
+          </ol>
+        </div>
+        <div class="terminal">
+          <div class="terminal-top">
+            <span id="copied" role="status">Terminal</span>
+            <button type="button" id="copy" hidden>Copy</button>
+          </div>
+          <pre
+            tabindex="0"
+            aria-label="Commands"
+          ><code id="commands">git clone https://github.com/orio2n/AutoBrowse.git
+cd AutoBrowse
+npm install
+npm run dev</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="wrap">
+      <section>
+        <h2>Questions</h2>
+        <div class="questions">
+          <details>
+            <summary>Do I need a graphics card?</summary>
+            <p>
+              No. A recent laptop with 16 GB of memory runs the smaller models on its processor,
+              more slowly.
+            </p>
+          </details>
+          <details>
+            <summary>Does anything leave my computer?</summary>
+            <p>
+              Only the model downloads you start and the requests of the pages your automations
+              visit, as if you browsed yourself. If you connect a cloud provider or another app, it
+              receives what you use it for.
+            </p>
+          </details>
+          <details>
+            <summary>Which languages can I write in?</summary>
+            <p>
+              Any language the model understands, and the page can be in another one. English,
+              French, Spanish, German, Italian and Portuguese are recognised so far. The app itself
+              is in English.
+            </p>
+          </details>
+          <details>
+            <summary>Can it get past CAPTCHAs?</summary>
+            <p>
+              No, and it will not try. It hands the page to you, then goes on when you are done. It
+              also stops when a site says it gets too many requests.
+            </p>
+          </details>
+          <details>
+            <summary>Does it use my everyday browser?</summary>
+            <p>
+              No. It has its own, separate from your history, cookies and passwords. You can save
+              the accounts it needs in the app.
+            </p>
+          </details>
+        </div>
+      </section>
+
+      <footer>
+        <span>AutoBrowse, under the Apache 2.0 licence</span>
+        <a href="https://github.com/orio2n/AutoBrowse">GitHub</a>
+        <a href="https://github.com/orio2n/AutoBrowse/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/orio2n/AutoBrowse/blob/main/CONTRIBUTING.md">Contributing</a>
+        <a href="https://github.com/orio2n/AutoBrowse/issues">Report a problem</a>
+      </footer>
+    </div>
+
+    <script>
+      const run = document.getElementById('run');
+      const blocks = [...document.querySelectorAll('.chain li')];
+      const phrases = [...document.querySelectorAll('[data-block]')];
+      const show = (index) => {
+        blocks.forEach((block, i) => block.classList.toggle('on', i === index));
+        phrases.forEach((p) => p.classList.toggle('on', Number(p.dataset.block) === index));
+      };
+
+      // Pointing at a phrase shows the block it became, and the other way round.
+      for (const [i, block] of blocks.entries()) {
+        block.addEventListener('pointerenter', () => run.disabled || show(i));
+        block.addEventListener('pointerleave', () => run.disabled || show(-1));
+      }
+      for (const phrase of phrases) {
+        const index = Number(phrase.dataset.block);
+        phrase.addEventListener('pointerenter', () => run.disabled || show(index));
+        phrase.addEventListener('pointerleave', () => run.disabled || show(-1));
+      }
+
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      run.hidden = false;
+      run.addEventListener('click', async () => {
+        run.disabled = true;
+        for (const block of blocks) block.classList.add('waiting');
+        for (const [i, block] of blocks.entries()) {
+          show(i);
+          await sleep(650);
+          block.classList.remove('waiting');
+          await sleep(350);
+        }
+        show(-1);
+        run.disabled = false;
+      });
+
+      const copy = document.getElementById('copy');
+      const copied = document.getElementById('copied');
+      copy.hidden = !navigator.clipboard;
+      copy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(document.getElementById('commands').textContent);
+          copied.textContent = 'Copied';
+        } catch {
+          copied.textContent = 'Select the commands to copy them';
+        }
+        setTimeout(() => (copied.textContent = 'Terminal'), 2000);
+      });
+    </script>
+  </body>
+</html>
