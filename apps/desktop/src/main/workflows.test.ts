@@ -43,6 +43,9 @@ function fakeAgent(results: { status: RunStatus; message: string }[]) {
       agent.planned.push(goal);
       return { goal, steps: [{ instruction: goal, expect: '' }], domains: [] };
     },
+    startBlocks: () => {
+      throw new Error('no blocks in these tests');
+    },
     stop: () => undefined,
   };
   return { agent, overlapped: () => overlapped };

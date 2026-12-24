@@ -172,17 +172,25 @@ function resultRows(
   automation: Pick<AutomationView, 'history'>,
   table: TableView | null,
 ): { columns: string[]; rows: string[][] } {
-  if (!table) {
-    return {
-      columns: ['date', 'started by', 'status', 'result'],
-      rows: automation.history.map((r) => [r.at, r.trigger, r.status, r.message]),
-    };
-  }
-  const columns = [...table.columns];
-  for (const name of ['result', 'status', 'date']) columns.push(uniqueName(name, columns));
+  // Each value copied from the pages has its own column.
+  const names = [
+    ...new Set((table?.rows ?? automation.history).flatMap((r) => Object.keys(r.found ?? {}))),
+  ];
+  const found = (r: { found?: Record<string, string> }) => names.map((n) => r.found?.[n] ?? '');
+  const columns = table ? [...table.columns] : ['date', 'started by', 'status'];
+  const ends = table ? ['result', 'status', 'date'] : ['result'];
+  for (const name of [...names, ...ends]) columns.push(uniqueName(name, columns));
   return {
     columns,
-    rows: table.rows.map((r) => [...r.values, r.result ?? '', r.status ?? 'not run', r.at ?? '']),
+    rows: table
+      ? table.rows.map((r) => [
+          ...r.values,
+          ...found(r),
+          r.result ?? '',
+          r.status ?? 'not run',
+          r.at ?? '',
+        ])
+      : automation.history.map((r) => [r.at, r.trigger, r.status, ...found(r), r.message]),
   };
 }
 

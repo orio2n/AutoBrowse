@@ -1,17 +1,31 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type {
   AutomationView,
+  ModelsState,
   Schedule,
   TableData,
+  TableView,
   Trigger,
   Workflow,
   WorkflowNode,
   WorkflowNodeKind,
 } from '../../shared/ipc';
 import { api } from './api';
+import {
+  BLOCK_GROUPS,
+  blockInfo,
+  copiedValues,
+  isTaskNode,
+  needsModel,
+  newNode,
+  nodeSummary,
+} from './blocks';
+import { CreateAutomation } from './CreateAutomation';
+import { readable } from './errors';
 import { timeAgo } from './format';
 import { STATUS_LABEL } from './SessionsView';
 import { ExportButtons, ProposalCard, TableBlock, TableResults } from './TableParts';
+import { FailureChoice, TaskFields } from './TaskFields';
 
 /** Monday first, as people read a week; values are JavaScript day numbers. */
 const DAYS = [
@@ -23,36 +37,6 @@ const DAYS = [
   { day: 6, label: 'Sat' },
   { day: 0, label: 'Sun' },
 ];
-
-const BLOCKS: { kind: WorkflowNodeKind; label: string; icon: string; hint: string }[] = [
-  { kind: 'run', label: 'Run a goal', icon: '▶', hint: 'The agent carries out a goal' },
-  { kind: 'wait', label: 'Wait', icon: '⏳', hint: 'Pause for a few minutes' },
-  {
-    kind: 'condition',
-    label: 'Only continue if…',
-    icon: '◇',
-    hint: 'Stop here unless the previous run went a certain way',
-  },
-  { kind: 'notify', label: 'Notify me', icon: '🔔', hint: 'A desktop notification' },
-];
-
-const blockInfo = (kind: WorkflowNodeKind) => BLOCKS.find((b) => b.kind === kind)!;
-
-let localId = 0;
-const newId = () => `n${Date.now().toString(36)}${(localId++).toString(36)}`;
-
-function newNode(kind: WorkflowNodeKind): WorkflowNode {
-  switch (kind) {
-    case 'run':
-      return { id: newId(), kind, goal: '', mode: 'direct', onFailure: 'stop' };
-    case 'wait':
-      return { id: newId(), kind, minutes: 10 };
-    case 'condition':
-      return { id: newId(), kind, check: 'succeeded' };
-    case 'notify':
-      return { id: newId(), kind, message: 'Result: {{previous}}' };
-  }
-}
 
 const SCHEDULES: Record<Schedule['every'], Schedule> = {
   day: { every: 'day', times: ['09:00'], days: [] },
@@ -100,23 +84,6 @@ function formatWhen(date: Date): string {
   return `${date.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} ${time}`;
 }
 
-function nodeSummary(node: WorkflowNode): string {
-  switch (node.kind) {
-    case 'run':
-      return node.goal || 'Run a goal';
-    case 'wait':
-      return `Wait ${node.minutes} min`;
-    case 'condition':
-      return node.check === 'contains'
-        ? `If the result contains "${node.text ?? ''}"`
-        : node.check === 'failed'
-          ? 'If the run failed'
-          : 'If the run succeeded';
-    case 'notify':
-      return 'Notify me';
-  }
-}
-
 interface Draft {
   id?: string;
   name: string;
@@ -127,10 +94,49 @@ interface Draft {
   table: (Omit<TableData, 'delimiter'> & { total: number }) | null;
   /** Set once the user chooses a file or removes the table. */
   newTable?: TableData | null;
+  /** What to look at, for a draft made by the model, or from an example. */
+  notes?: string[];
 }
 
-/** Automations: workflows with a trigger (by hand or on a schedule) and a chain of blocks. */
-export function AutomationsView({ onRun, ready }: { onRun: () => void; ready: boolean }) {
+const newDraft = (name: string, workflow: Workflow, notes: string[] = []): Draft => ({
+  name,
+  workflow,
+  enabled: true,
+  catchUp: true,
+  table: null,
+  notes,
+});
+
+const draftOf = (a: AutomationView, table: TableView | null, notes: string[] = []): Draft => ({
+  id: a.id,
+  name: a.name,
+  workflow: structuredClone(a.workflow),
+  enabled: a.enabled,
+  catchUp: a.catchUp,
+  table: table && {
+    fileName: table.fileName,
+    columns: table.columns,
+    rows: table.rows.map((r) => r.values),
+    total: table.rows.length,
+  },
+  notes,
+});
+
+/**
+ * The home of the app: say what to automate, check the blocks, then save, run or schedule them.
+ * Below, the automations there are.
+ */
+export function AutomationsView({
+  models,
+  ready,
+  onRun,
+  onOpenModels,
+}: {
+  models: ModelsState | null;
+  ready: boolean;
+  onRun: () => void;
+  onOpenModels: () => void;
+}) {
   const [automations, setAutomations] = useState<AutomationView[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
 
@@ -141,40 +147,51 @@ export function AutomationsView({ onRun, ready }: { onRun: () => void; ready: bo
   }, []);
 
   if (draft) {
-    return <WorkflowEditor draft={draft} onChange={setDraft} onClose={() => setDraft(null)} />;
+    return (
+      <WorkflowEditor
+        draft={draft}
+        ready={ready}
+        onChange={setDraft}
+        onClose={() => setDraft(null)}
+        onSaveAndRun={(id) => {
+          onRun();
+          void api.runAutomation(id);
+        }}
+      />
+    );
   }
 
   return (
     <div className="page">
+      <CreateAutomation
+        models={models}
+        ready={ready}
+        onOpenModels={onOpenModels}
+        // A description may take a while: never replace what the user opened meanwhile.
+        onDraft={(made) =>
+          setDraft((current) => current ?? newDraft(made.name, made.workflow, made.notes))
+        }
+      />
+
       <header className="section-header">
-        <h2>Automations</h2>
+        <h2>Your automations</h2>
         <span className="hint">{automations.length}</span>
         <button
           type="button"
+          className="secondary"
           onClick={() =>
-            setDraft({
-              name: '',
-              workflow: { trigger: { kind: 'manual' }, nodes: [newNode('run')] },
-              enabled: true,
-              catchUp: true,
-              table: null,
-            })
+            setDraft(newDraft('', { trigger: { kind: 'manual' }, nodes: [newNode('open')] }))
           }
         >
           New automation
         </button>
       </header>
-      <p className="hint">
-        An automation starts when you press Run or on a schedule (every day at chosen times, every
-        few hours…), then runs its blocks in order: goals for the agent, waits, conditions and
-        notifications. Scheduled ones run while AutoBrowse is open, or from its tray icon.
-      </p>
 
       {automations.length === 0 && (
         <div className="empty-detail">
           <p className="hint">
-            No automations yet. Create one with <strong>New automation</strong>, or press{' '}
-            <strong>Save as automation</strong> on a run that worked.
+            No automations yet. Describe one above, start from an example, or build it block by
+            block with <strong>New automation</strong>.
           </p>
         </div>
       )}
@@ -190,20 +207,7 @@ export function AutomationsView({ onRun, ready }: { onRun: () => void; ready: bo
               void api.runAutomation(a.id, rows);
             }}
             onEdit={async () => {
-              const table = a.table ? await api.automationTable(a.id) : null;
-              setDraft({
-                id: a.id,
-                name: a.name,
-                workflow: structuredClone(a.workflow),
-                enabled: a.enabled,
-                catchUp: a.catchUp,
-                table: table && {
-                  fileName: table.fileName,
-                  columns: table.columns,
-                  rows: table.rows.map((r) => r.values),
-                  total: table.rows.length,
-                },
-              });
+              setDraft(draftOf(a, a.table ? await api.automationTable(a.id) : null));
             }}
           />
         ))}
@@ -227,10 +231,7 @@ function AutomationCard({
   const { table } = a;
   const left = table ? table.total - table.done : 0;
   const started = table !== undefined && table.done + table.failed > 0;
-  // A replay needs no model, unless the page changed.
-  const canRun =
-    ready ||
-    a.workflow.nodes.every((n) => n.kind !== 'run' || (n.mode === 'replay' && n.recording));
+  const canRun = ready || !a.workflow.nodes.some(needsModel);
   const scheduled = a.workflow.trigger.kind === 'schedule';
   const running = a.runningNode !== undefined;
   const status = [
@@ -359,12 +360,16 @@ function AutomationCard({
 /** The workflow builder: a trigger, then blocks joined by lines, with + buttons in between. */
 function WorkflowEditor({
   draft,
+  ready,
   onChange,
   onClose,
+  onSaveAndRun,
 }: {
   draft: Draft;
+  ready: boolean;
   onChange: (draft: Draft) => void;
   onClose: () => void;
+  onSaveAndRun: (id: string) => void;
 }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -382,11 +387,15 @@ function WorkflowEditor({
     setNodes(next);
   };
 
-  const save = async () => {
+  const canRun = ready || !nodes.some(needsModel);
+  const columns = draft.table?.columns ?? [];
+  const values = [...new Set([...columns, ...copiedValues(nodes)])];
+
+  const save = async (thenRun: boolean) => {
     setSaving(true);
     setError('');
     try {
-      await api.saveAutomation({
+      const saved = await api.saveAutomation({
         ...(draft.id ? { id: draft.id } : {}),
         name: draft.name,
         workflow: draft.workflow,
@@ -395,10 +404,9 @@ function WorkflowEditor({
         ...(draft.newTable === undefined ? {} : { table: draft.newTable }),
       });
       onClose();
+      if (thenRun) onSaveAndRun(saved.id);
     } catch (e) {
-      setError(
-        String(e).replace(/^Error: (Error invoking remote method '[^']+': )?(Error: )?/, ''),
-      );
+      setError(readable(e));
     } finally {
       setSaving(false);
     }
@@ -412,18 +420,36 @@ function WorkflowEditor({
         <button type="button" className="secondary" onClick={onClose}>
           Cancel
         </button>
-        <button type="button" disabled={saving} onClick={() => void save()}>
+        <button
+          type="button"
+          className="secondary"
+          disabled={saving || !canRun}
+          title={canRun ? 'Watch it once in the Browser section' : 'Choose a model first'}
+          onClick={() => void save(true)}
+        >
+          Save and run
+        </button>
+        <button type="button" disabled={saving} onClick={() => void save(false)}>
           {saving ? 'Saving…' : 'Save'}
         </button>
       </header>
+      {draft.notes && draft.notes.length > 0 && (
+        <div className="warning draft-notes" role="note">
+          <strong>{draft.id ? 'Before you run it' : 'Before you save'}</strong>
+          <ul>
+            {draft.notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <label className="workflow-name">
         <span className="label">Name</span>
         <input
           value={draft.name}
           onChange={(e) => onChange({ ...draft, name: e.target.value })}
-          placeholder="e.g. Morning price check (default: the first goal)"
+          placeholder="e.g. Morning price check"
           maxLength={120}
-          autoFocus
         />
       </label>
       {error && <p className="error-text workflow-error">{error}</p>}
@@ -451,6 +477,7 @@ function WorkflowEditor({
               index={i}
               node={node}
               count={nodes.length}
+              values={[...new Set([...columns, ...copiedValues(nodes, i)])]}
               onChange={(n) => updateNode(i, n)}
               onMove={(by) => move(i, by)}
               onDelete={() => setNodes(nodes.filter((_, j) => j !== i))}
@@ -459,9 +486,15 @@ function WorkflowEditor({
         ))}
         <Connector onInsert={(kind) => insert(nodes.length, kind)} last />
         <p className="hint small flow-tip">
-          In goals and messages, <code>{'{{previous}}'}</code> is the previous run's result,{' '}
-          <code>{'{{today}}'}</code> today's date and <code>{'{{now}}'}</code> the time. Write
-          passwords as <code>{'{{secret:name}}'}</code> (Settings → Secrets).
+          In any text:{' '}
+          {values.map((name) => (
+            <span key={name}>
+              <code>{`{{${name}}}`}</code>,{' '}
+            </span>
+          ))}
+          <code>{'{{previous}}'}</code> (the last text found), <code>{'{{today}}'}</code>,{' '}
+          <code>{'{{now}}'}</code>. Write passwords as <code>{'{{secret:name}}'}</code> (Settings →
+          Secrets).
         </p>
       </div>
     </div>
@@ -673,20 +706,33 @@ function Connector({
         +
       </button>
       {open && (
-        <div className="block-menu" role="menu">
-          {BLOCKS.map((b) => (
-            <button
-              key={b.kind}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onInsert(b.kind);
-                setOpen(false);
-              }}
-            >
-              <span aria-hidden>{b.icon}</span> <strong>{b.label}</strong>
-              <span className="hint small"> {b.hint}</span>
-            </button>
+        <div
+          className="block-menu"
+          role="menu"
+          // At the end of the list, the menu would open below the window.
+          ref={(menu) => menu?.scrollIntoView({ block: 'nearest' })}
+        >
+          {BLOCK_GROUPS.map((group) => (
+            <div key={group.title} role="group" aria-label={group.title}>
+              <div className="label">{group.title}</div>
+              {group.blocks.map((b) => (
+                <button
+                  key={b.kind}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onInsert(b.kind);
+                    setOpen(false);
+                  }}
+                >
+                  <span className="block-icon" aria-hidden>
+                    {b.icon}
+                  </span>{' '}
+                  <strong>{b.label}</strong>
+                  <span className="hint small"> {b.hint}</span>
+                </button>
+              ))}
+            </div>
           ))}
         </div>
       )}
@@ -698,6 +744,7 @@ function Block({
   index,
   node,
   count,
+  values,
   onChange,
   onMove,
   onDelete,
@@ -705,6 +752,8 @@ function Block({
   index: number;
   node: WorkflowNode;
   count: number;
+  /** Names that this block can compare: columns, and what the blocks before it copy. */
+  values: string[];
   onChange: (node: WorkflowNode) => void;
   onMove: (by: -1 | 1) => void;
   onDelete: () => void;
@@ -712,6 +761,11 @@ function Block({
   const info = blockInfo(node.kind);
   let body: ReactNode;
   switch (node.kind) {
+    default:
+      if (isTaskNode(node)) {
+        body = <TaskFields node={node} number={index + 1} onChange={onChange} />;
+      }
+      break;
     case 'run':
       body = (
         <>
@@ -753,18 +807,10 @@ function Block({
             onChange={(mode) => onChange({ ...node, mode })}
           />
           {node.mode === 'replay' && <ReplayHint node={node} />}
-          <label className="field-row">
-            <span className="label">If it fails</span>
-            <select
-              value={node.onFailure}
-              onChange={(e) =>
-                onChange({ ...node, onFailure: e.target.value as 'stop' | 'continue' })
-              }
-            >
-              <option value="stop">stop the automation</option>
-              <option value="continue">go on with the next block</option>
-            </select>
-          </label>
+          <FailureChoice
+            value={node.onFailure}
+            onChange={(onFailure) => onChange({ ...node, onFailure })}
+          />
         </>
       );
       break;
@@ -785,35 +831,7 @@ function Block({
       );
       break;
     case 'condition':
-      body = (
-        <div className="field-row">
-          <span>Continue only if the previous run</span>
-          <select
-            value={node.check}
-            aria-label={`Condition of block ${index + 1}`}
-            onChange={(e) => {
-              const check = e.target.value as 'succeeded' | 'failed' | 'contains';
-              onChange(
-                check === 'contains'
-                  ? { id: node.id, kind: 'condition', check, text: node.text ?? '' }
-                  : { id: node.id, kind: 'condition', check },
-              );
-            }}
-          >
-            <option value="succeeded">succeeded</option>
-            <option value="failed">failed</option>
-            <option value="contains">answered with a text containing</option>
-          </select>
-          {node.check === 'contains' && (
-            <input
-              value={node.text ?? ''}
-              onChange={(e) => onChange({ ...node, text: e.target.value })}
-              placeholder="e.g. in stock"
-              aria-label={`Text to look for in block ${index + 1}`}
-            />
-          )}
-        </div>
-      );
+      body = <ConditionFields node={node} number={index + 1} values={values} onChange={onChange} />;
       break;
     case 'notify':
       body = (
@@ -865,6 +883,78 @@ function Block({
       </div>
       {body}
     </section>
+  );
+}
+
+type Condition = Extract<WorkflowNode, { kind: 'condition' }>;
+
+/** Compare a value, or look at how the previous block ended. No model is involved. */
+function ConditionFields({
+  node,
+  number,
+  values,
+  onChange,
+}: {
+  node: Condition;
+  number: number;
+  values: string[];
+  onChange: (node: Condition) => void;
+}) {
+  const about =
+    node.check === 'succeeded' || node.check === 'failed' ? 'block' : (node.of ?? 'last');
+  const { id, kind } = node;
+  // A value named here that no block copies any more stays visible, to be corrected.
+  const names = node.of && !values.includes(node.of) ? [node.of, ...values] : values;
+  return (
+    <div className="field-row">
+      <span>Go on only if</span>
+      <select
+        value={about}
+        aria-label={`What block ${number} looks at`}
+        onChange={(e) => {
+          const next = e.target.value;
+          if (next === 'block') return onChange({ id, kind, check: 'succeeded' });
+          const check =
+            node.check === 'succeeded' || node.check === 'failed' ? 'contains' : node.check;
+          const text = node.text ?? '';
+          onChange({ id, kind, check, text, ...(next === 'last' ? {} : { of: next }) });
+        }}
+      >
+        {names.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+        <option value="last">the last text found</option>
+        <option value="block">the previous block</option>
+      </select>
+      <select
+        value={node.check}
+        aria-label={`Condition of block ${number}`}
+        onChange={(e) => onChange({ ...node, check: e.target.value as Condition['check'] })}
+      >
+        {about === 'block' ? (
+          <>
+            <option value="succeeded">succeeded</option>
+            <option value="failed">failed</option>
+          </>
+        ) : (
+          <>
+            <option value="below">is below</option>
+            <option value="above">is above</option>
+            <option value="contains">contains</option>
+          </>
+        )}
+      </select>
+      {about !== 'block' && (
+        <input
+          value={node.text ?? ''}
+          onChange={(e) => onChange({ ...node, text: e.target.value })}
+          placeholder={node.check === 'contains' ? 'e.g. in stock' : 'e.g. 200'}
+          aria-label={`Compared with, in block ${number}`}
+        />
+      )}
+    </div>
   );
 }
 

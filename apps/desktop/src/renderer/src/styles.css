@@ -88,12 +88,6 @@ body,
   color: #e9e6df;
 }
 
-.nav-logo {
-  display: grid;
-  place-items: center;
-  padding: 4px 0 12px;
-}
-
 button.nav-item {
   position: relative;
   display: flex;
@@ -1537,8 +1531,20 @@ input[type='radio'] {
   border-left-color: var(--accent);
 }
 
-.block.run {
+.block.open,
+.block.fill,
+.block.click {
   border-left-color: #3b82c4;
+}
+
+.block.extract,
+.block.check,
+.block.summarize {
+  border-left-color: #2a9d8f;
+}
+
+.block.run {
+  border-left-color: var(--muted);
 }
 
 .block.wait {
@@ -1655,7 +1661,7 @@ input[type='radio'] {
   z-index: 5;
   display: flex;
   flex-direction: column;
-  min-width: 300px;
+  width: min(440px, 90vw);
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -1670,12 +1676,130 @@ input[type='radio'] {
   padding: 7px 10px;
 }
 
+.block-menu [role='group'] {
+  display: flex;
+  flex-direction: column;
+}
+
+.block-menu .label {
+  padding: 8px 10px 2px;
+}
+
 .block-menu button:hover {
   background: var(--active-bg);
 }
 
 .flow-tip {
   text-align: center;
+}
+
+.export .link {
+  margin-left: 0;
+}
+
+.failure,
+.failure select {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.failure select {
+  padding: 2px 6px;
+}
+
+/* Rows with their results need the whole width. */
+.automation:has(.data-table) {
+  grid-column: 1 / -1;
+}
+
+.pair-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pair-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.pair-row .link {
+  padding: 0 6px;
+  color: var(--muted);
+}
+
+.pair-add {
+  align-self: flex-start;
+}
+
+.draft-notes {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto 8px;
+}
+
+.draft-notes ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+/* ── home: describe an automation ───────────────────────── */
+
+.create {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+}
+
+.create-title {
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.create textarea {
+  font-size: 15px;
+}
+
+.templates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+button.template {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  text-align: left;
+  white-space: normal;
+}
+
+button.template:hover {
+  border-color: var(--accent);
+}
+
+button.template > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+button.free-goal {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 4px 2px;
+  background: transparent;
+  color: var(--muted);
 }
 
 /* Choice buttons sit side by side; only lone small buttons are pushed to the right of a row. */

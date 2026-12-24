@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 export type Section =
-  'browser' | 'models' | 'sessions' | 'automations' | 'accounts' | 'connectors' | 'settings';
+  'automations' | 'browser' | 'sessions' | 'models' | 'accounts' | 'connectors' | 'settings';
 
 const ICONS: Record<Section, ReactNode> = {
   browser: (
@@ -47,12 +47,16 @@ const ICONS: Record<Section, ReactNode> = {
 };
 
 export const SECTIONS: { id: Section; label: string; hint: string }[] = [
-  { id: 'browser', label: 'Browser', hint: 'Run a goal in the browser (Ctrl+1)' },
-  { id: 'models', label: 'Models', hint: 'Download and choose models (Ctrl+2)' },
-  { id: 'sessions', label: 'Sessions', hint: 'Every goal you ran (Ctrl+3)' },
-  { id: 'automations', label: 'Automations', hint: 'Saved goals to run again (Ctrl+4)' },
+  { id: 'automations', label: 'Automations', hint: 'Create, run and schedule (Ctrl+1)' },
+  { id: 'browser', label: 'Browser', hint: 'Watch a run and answer it (Ctrl+2)' },
+  { id: 'sessions', label: 'Sessions', hint: 'Every run and what it found (Ctrl+3)' },
+  { id: 'models', label: 'Models', hint: 'Download and choose models (Ctrl+4)' },
   { id: 'accounts', label: 'Accounts', hint: 'Sites the browser signs in to (Ctrl+5)' },
-  { id: 'connectors', label: 'Connectors', hint: 'Folders the agent may use (Ctrl+6)' },
+  {
+    id: 'connectors',
+    label: 'Connectors',
+    hint: 'Folders the agent may use, Claude Code (Ctrl+6)',
+  },
   { id: 'settings', label: 'Settings', hint: 'Theme, secrets and version (Ctrl+7)' },
 ];
 
@@ -65,15 +69,12 @@ export function Nav({
 }: {
   section: Section;
   onSelect: (section: Section) => void;
-  /** A goal is running: the Browser item shows it from any section. */
+  /** Something is running: the Browser item shows it from any section. */
   running: boolean;
   modelStatus: 'none' | 'idle' | 'loading' | 'ready' | 'error';
 }) {
   return (
     <nav className="nav" aria-label="Sections">
-      <div className="nav-logo" title="AutoBrowse">
-        <img src="./logo.svg" alt="AutoBrowse" width={34} height={34} />
-      </div>
       {SECTIONS.map((item) => (
         <button
           key={item.id}

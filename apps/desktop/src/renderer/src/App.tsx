@@ -15,7 +15,7 @@ import { SettingsView, useTheme } from './SettingsView';
 type PanelTab = 'agent' | 'console';
 
 export function App() {
-  const [section, setSection] = useState<Section>('browser');
+  const [section, setSection] = useState<Section>('automations');
   const [tab, setTab] = useState<PanelTab>('agent');
   const [models, setModels] = useState<ModelsState | null>(null);
   const [running, setRunning] = useState(false);
@@ -276,7 +276,12 @@ export function App() {
       </div>
 
       <div className="section scroll" hidden={section !== 'automations'}>
-        <AutomationsView onRun={showBrowser} ready={ready} />
+        <AutomationsView
+          models={models}
+          ready={ready}
+          onRun={showBrowser}
+          onOpenModels={() => setSection('models')}
+        />
       </div>
 
       <div className="section scroll" hidden={section !== 'accounts'}>

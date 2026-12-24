@@ -4,7 +4,10 @@ import {
   executeAction,
   gateFor,
   isBrowserAction,
+  isTask,
+  isValueName,
   normalizeDomain,
+  type AutomationDraft,
   type Plan,
 } from '@autobrowse/agent';
 import { normalizeUrl } from '@autobrowse/browser';
@@ -19,6 +22,7 @@ import {
   type ActiveModelChoice,
   type ActResult,
   type AppInfo,
+  type AutomationDraftView,
   type Preferences,
   type ModelSourceView,
   type Rect,
@@ -33,6 +37,7 @@ import {
 import type { AccountVault } from './accounts';
 import type { AgentRunner } from './agent-runner';
 import type { AutomationBrowser } from './automation-browser';
+import { describeNode } from './blocks';
 import type { ConnectorStore } from './connectors';
 import type { DexterService } from './dexter';
 import type { ModelService } from './models';
@@ -80,6 +85,7 @@ const HANDLED_CHANNELS = [
   IPC.sessionsClear,
   IPC.automationsList,
   IPC.automationsSave,
+  IPC.automationsDraft,
   IPC.automationsSaveSession,
   IPC.automationsDelete,
   IPC.automationsRun,
@@ -510,21 +516,30 @@ export function registerIpc(ui: WebContents, services: Services): void {
     if (!fromUi(event) || !raw || typeof raw !== 'object') throw new Error('Refused');
     const input = raw as Record<string, unknown>;
     const workflow = readWorkflow(input.workflow);
-    const firstGoal = workflow.nodes.find((n) => n.kind === 'run');
-    const name =
-      readText(input.name, 120) ??
-      (firstGoal?.kind === 'run' ? nameFromGoal(firstGoal.goal) : 'Automation');
+    const first = workflow.nodes.find((n) => n.kind === 'run') ?? workflow.nodes[0]!;
+    const name = readText(input.name, 120) ?? nameFromGoal(describeNode(first));
     const id = typeof input.id === 'string' ? input.id : undefined;
     const table = input.table ? readTable(input.table) : input.table === null ? null : undefined;
     if (id && table !== undefined && automations.get(id)?.runningNode !== undefined) {
       throw new Error('Stop this automation before changing its table');
     }
-    // Recordings are the app's own: the UI cannot change one, and an edited goal drops it.
+    // Recordings and the controls found are the app's own: the UI cannot change them, and editing
+    // the words they stand for drops them.
     const before = id ? automations.get(id)?.workflow.nodes : undefined;
     for (const node of workflow.nodes) {
       const kept = before?.find((n) => n.id === node.id);
-      if (node.kind !== 'run' || kept?.kind !== 'run' || !kept.recording) continue;
-      if (kept.recording.goal === node.goal) node.recording = kept.recording;
+      if (node.kind === 'run' && kept?.kind === 'run') {
+        if (kept.recording?.goal === node.goal) node.recording = kept.recording;
+      } else if (kept && isTask(kept) && isTask(node) && kept.targets) {
+        const words =
+          node.kind === 'fill'
+            ? node.fields.map((f) => f.field)
+            : node.kind === 'click'
+              ? [node.what]
+              : [];
+        const targets = Object.entries(kept.targets).filter(([name]) => words.includes(name));
+        if (targets.length > 0) node.targets = Object.fromEntries(targets);
+      }
     }
     const saved = automations.save({
       ...(id ? { id } : {}),
@@ -539,10 +554,16 @@ export function registerIpc(ui: WebContents, services: Services): void {
     }
     return automations.get(saved.id) ?? saved;
   });
+  ipcMain.handle(IPC.automationsDraft, async (event, description: unknown) => {
+    const text = readText(description, 2000);
+    if (!fromUi(event) || !text) throw new Error('Describe what to automate first');
+    return draftView(await agent.draft(text));
+  });
   ipcMain.handle(IPC.automationsSaveSession, (event, sessionId: unknown) => {
     const session =
       fromUi(event) && typeof sessionId === 'string' ? sessions.get(sessionId) : undefined;
     if (!session) throw new Error('This session no longer exists');
+    if (session.blocks) throw new Error('This session already comes from an automation');
     return automations.save({
       name: nameFromGoal(session.goal),
       workflow: workflowFromSession(session),
@@ -719,8 +740,28 @@ function readWorkflow(input: unknown): Workflow {
   }
   if (value.nodes.length > 20) throw new Error('20 blocks at most');
   const nodes = value.nodes.map((raw, i) => readNode(raw, i));
-  if (!nodes.some((n) => n.kind === 'run')) throw new Error('Add at least one "Run a goal" block');
+  if (!nodes.some((n) => n.kind === 'run' || isTask(n))) {
+    throw new Error('Add at least one block that does something in a page');
+  }
   return { trigger, nodes };
+}
+
+/** A draft as the editor shows it. Its schedule waits for the user to save it. */
+function draftView({ name, blocks, when, notes }: AutomationDraft): AutomationDraftView {
+  const trigger: Trigger = !when
+    ? { kind: 'manual' }
+    : {
+        kind: 'schedule',
+        schedule:
+          when.every === 'day'
+            ? { every: 'day', times: [when.time], days: when.weekdaysOnly ? [1, 2, 3, 4, 5] : [] }
+            : { every: 'hours', interval: when.interval, minute: 0 },
+      };
+  const nodes = blocks.map((block): WorkflowNode => {
+    const id = nodeId();
+    return isTask(block) ? { ...block, id, onFailure: 'stop' } : { ...block, id };
+  });
+  return { name, workflow: { trigger, nodes }, notes };
 }
 
 function readTrigger(input: unknown): Trigger {
@@ -764,7 +805,80 @@ function readNode(input: unknown, index: number): WorkflowNode {
   const raw = (input ?? {}) as Record<string, unknown>;
   const id = typeof raw.id === 'string' && /^[\w-]{1,40}$/.test(raw.id) ? raw.id : nodeId();
   const where = `Block ${index + 1}`;
+  const onFailure = raw.onFailure === 'continue' ? 'continue' : 'stop';
+  const list = (value: unknown) =>
+    (Array.isArray(value) ? value : []).map((v) => (v ?? {}) as Record<string, unknown>);
   switch (raw.kind) {
+    case 'open': {
+      const url = readStartUrl(raw.url);
+      if (!url) throw new Error(`${where}: type the address of a web page`);
+      return { id, kind: 'open', url, onFailure };
+    }
+    case 'fill': {
+      const fields = list(raw.fields)
+        .slice(0, 30)
+        .flatMap((f) => {
+          const field = readText(f.field, 120);
+          const value = typeof f.value === 'string' ? f.value.slice(0, 2000) : '';
+          if (!field && value) throw new Error(`${where}: name the field for "${value}"`);
+          return field ? [{ field, value }] : [];
+        });
+      if (fields.length === 0) throw new Error(`${where}: name at least one field to fill in`);
+      if (new Set(fields.map((f) => f.field)).size < fields.length) {
+        throw new Error(`${where}: each field can be filled in once`);
+      }
+      return {
+        id,
+        kind: 'fill',
+        fields,
+        ...(raw.enter === true ? { enter: true } : {}),
+        onFailure,
+      };
+    }
+    case 'click': {
+      const what = readText(raw.what, 200);
+      if (!what) throw new Error(`${where}: name the button or the link to click`);
+      return {
+        id,
+        kind: 'click',
+        what,
+        ...(raw.optional === true ? { optional: true } : {}),
+        onFailure,
+      };
+    }
+    case 'check': {
+      const question = readText(raw.question, 300);
+      if (!question) throw new Error(`${where}: type a question that yes or no answers`);
+      return { id, kind: 'check', question, expect: raw.expect === 'no' ? 'no' : 'yes', onFailure };
+    }
+    case 'extract': {
+      const values = list(raw.values)
+        .slice(0, 20)
+        .flatMap((v) => {
+          const name = readText(v.name, 40);
+          const what = readText(v.what, 300);
+          if (!name && what) throw new Error(`${where}: give a name to "${what}"`);
+          if (name && !isValueName(name)) {
+            throw new Error(`${where}: "${name}" can only have letters, digits, spaces and dashes`);
+          }
+          return name ? [{ name, ...(what ? { what } : {}) }] : [];
+        });
+      if (values.length === 0) throw new Error(`${where}: name at least one thing to get`);
+      if (new Set(values.map((v) => v.name.toLowerCase())).size < values.length) {
+        throw new Error(`${where}: two values have the same name`);
+      }
+      return { id, kind: 'extract', values, onFailure };
+    }
+    case 'summarize': {
+      const focus = readText(raw.focus, 300);
+      return {
+        id,
+        kind: 'summarize',
+        source: raw.source === 'results' ? 'results' : 'page',
+        ...(focus ? { focus } : {}),
+        onFailure,
+      };
+    }
     case 'run': {
       const goal = readText(raw.goal, 4000);
       if (!goal) throw new Error(`${where}: type the goal to run`);
@@ -779,7 +893,7 @@ function readNode(input: unknown, index: number): WorkflowNode {
         ...(startUrl ? { startUrl } : {}),
         mode: mode === 'saved' && !plan ? 'plan' : mode,
         ...(plan ? { plan: { steps: plan.steps, domains: plan.domains } } : {}),
-        onFailure: raw.onFailure === 'continue' ? 'continue' : 'stop',
+        onFailure,
       };
     }
     case 'wait': {
@@ -788,10 +902,17 @@ function readNode(input: unknown, index: number): WorkflowNode {
       return { id, kind: 'wait', minutes };
     }
     case 'condition': {
-      const check = raw.check === 'failed' || raw.check === 'contains' ? raw.check : 'succeeded';
+      const check = raw.check;
+      if (check !== 'contains' && check !== 'below' && check !== 'above') {
+        return { id, kind: 'condition', check: check === 'failed' ? 'failed' : 'succeeded' };
+      }
       const text = typeof raw.text === 'string' ? raw.text.trim().slice(0, 200) : '';
-      if (check === 'contains' && !text) throw new Error(`${where}: type the text to look for`);
-      return { id, kind: 'condition', check, ...(check === 'contains' ? { text } : {}) };
+      if (!text) throw new Error(`${where}: type the text to look for`);
+      if (check !== 'contains' && !/\d/.test(text)) {
+        throw new Error(`${where}: type a number to compare with`);
+      }
+      const of = readText(raw.of, 80);
+      return { id, kind: 'condition', check, ...(of ? { of } : {}), text };
     }
     case 'notify':
       return {

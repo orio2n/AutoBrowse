@@ -1,18 +1,25 @@
 import {
   describeSignIn,
+  draftAutomation,
   makeRecording,
   maskSecrets,
   planGoal,
   runGoal,
   runPlan,
   runReplay,
+  runTask,
   type AgentEvent,
   type AskDetails,
+  type AutomationDraft,
   type Plan,
   type PlanEvent,
   type RecordedAction,
   type Recording,
+  type RecordedTarget,
   type RunStatus,
+  type Task,
+  type TaskResult,
+  type UserAnswer,
 } from '@autobrowse/agent';
 import { normalizeUrl } from '@autobrowse/browser';
 import type { LlmProvider } from '@autobrowse/inference';
@@ -41,6 +48,28 @@ export interface RunOutcome {
   changes?: string[];
 }
 
+/** The blocks of an automation, run one by one as a single session. */
+export interface BlockRun {
+  readonly sessionId: string;
+  /** Do block `index` of the ones it was started with. Never throws. */
+  run(index: number, task: Task, input: BlockInput): Promise<TaskResult>;
+  /** Must be called once, whatever happened: until then, no other run can start. */
+  end(status: RunStatus, message: string): void;
+}
+
+export interface BlockInput {
+  /** What the blocks before it found. */
+  results: string;
+  targets?: Record<string, RecordedTarget>;
+}
+
+export interface BlockRunOptions {
+  automationId: string;
+  /** Sites it may open without asking. */
+  allowedDomains: string[];
+  startedBy?: 'mcp';
+}
+
 type RequestInput =
   | Omit<Extract<AgentRequest, { kind: 'confirm' }>, 'id'>
   | Omit<Extract<AgentRequest, { kind: 'ask' }>, 'id'>
@@ -50,8 +79,11 @@ type RequestInput =
 const ACTIONS_PER_STEP = 12;
 const ACTIONS_PER_GOAL = 25;
 
+/** Who gets the result of a run started over MCP, and so whatever text it read. */
+const MCP_CLIENT = 'the app that started this run';
+
 /**
- * Runs one goal at a time, directly or as a plan of steps, relays the agent's events and
+ * Runs one goal or one automation's blocks at a time, a goal directly or as a plan of steps, relays the agent's events and
  * questions to the UI, and records every run as a session (and, for automations, as one of its
  * runs). A run can be paused between two actions.
  */
@@ -78,7 +110,7 @@ export class AgentRunner {
   ) {}
 
   get running(): boolean {
-    return this.controller !== null || this.signingIn;
+    return this.controller !== null || this.starting || this.signingIn;
   }
 
   /** Ask the model for a plan of the goal, for the user to read and edit before it runs. */
@@ -92,6 +124,98 @@ export class AgentRunner {
     return plan;
   }
 
+  /** Ask the model for the blocks of an automation, for the user to correct and save. */
+  async draft(description: string): Promise<AutomationDraft> {
+    if (this.running) {
+      throw new Error('The model is busy with a run. Try again when it is over.');
+    }
+    const provider = await this.readyProvider();
+    const known = [...this.secrets.reveal(), ...this.accounts.forRun().secrets];
+    return draftAutomation(maskSecrets(description, known), provider);
+  }
+
+  /** Start the blocks of an automation. The model loads on the first question to it, if any. */
+  startBlocks(name: string, steps: readonly string[], options: BlockRunOptions): BlockRun {
+    if (this.running) throw new Error('Another run is in progress');
+    const controller = new AbortController();
+    this.controller = controller;
+    const secrets = this.secrets.reveal();
+    const accounts = this.accounts.forRun();
+    const known = [...secrets, ...accounts.secrets];
+    const { automationId, allowedDomains, startedBy } = options;
+    const active = this.models.state().active;
+    const model = active?.label ?? 'No model';
+    const plan: Plan = {
+      goal: name,
+      steps: steps.map((step) => ({ instruction: maskSecrets(step, known), expect: '' })),
+      domains: allowedDomains,
+    };
+    const from = { automationId, ...(startedBy ? { startedBy } : {}) };
+    const session = this.sessions.start({ goal: name, model, ...from, plan, blocks: true });
+    this.send({
+      type: 'started',
+      goal: name,
+      model,
+      sessionId: session.id,
+      ...(active?.sentTo ? { sentTo: active.sentTo } : {}),
+      ...(startedBy ? { startedBy } : {}),
+      plan,
+      blocks: true,
+    });
+    const relay = (event: AgentEvent | PlanEvent) => {
+      this.record(session.id, event);
+      this.send(event);
+    };
+    const common = this.context(controller.signal, secrets, accounts, active?.sentTo, startedBy);
+    const provider = this.providerIfNeeded(model);
+    // Kept from one block to the next: "go on without signing in", and the page already looked at.
+    const told: UserAnswer[] = [];
+    let page: string | undefined;
+    let actions = 0;
+    let tokens = 0;
+
+    return {
+      sessionId: session.id,
+      run: async (index, task, { results, targets }) => {
+        relay({ type: 'plan-step', index, status: 'running' });
+        const result = await runTask({
+          ...common,
+          provider,
+          task,
+          results,
+          told,
+          allowedDomains,
+          ...(targets ? { targets } : {}),
+          ...(page ? { knownPage: page } : {}),
+          firstActionNumber: actions + 1,
+          onEvent: (event) => {
+            if (event.type !== 'finished') relay({ ...event, planStep: index });
+          },
+        }).catch((error: unknown): TaskResult => ({
+          status: controller.signal.aborted ? 'stopped' : 'error',
+          message: maskSecrets(errorMessage(error), known),
+          found: {},
+          actions: 0,
+          tokens: 0,
+        }));
+        actions += result.actions;
+        tokens += result.tokens;
+        page = result.page;
+        relay({
+          type: 'plan-step',
+          index,
+          status: result.status === 'done' ? 'done' : 'failed',
+          ...(result.text || result.status !== 'done' ? { message: result.message } : {}),
+        });
+        return result;
+      },
+      end: (status, message) => {
+        relay({ type: 'finished', status, message, steps: actions, tokens });
+        this.release();
+      },
+    };
+  }
+
   /** Run a goal, or its plan, to the end; resolves with how it ended and its session. */
   async run(typedGoal: string, options: RunGoalOptions = {}): Promise<RunOutcome> {
     if (this.controller || this.starting) {
@@ -102,7 +226,7 @@ export class AgentRunner {
     let provider: LlmProvider;
     try {
       // A replay loads the model only if the page has changed.
-      provider = recording ? this.providerIfNeeded() : await this.readyProvider();
+      provider = recording ? this.providerIfNeeded('Replay, no model') : await this.readyProvider();
     } catch (error) {
       const message = errorMessage(error);
       this.send({ type: 'finished', status: 'error', message, steps: 0, tokens: 0 });
@@ -125,11 +249,14 @@ export class AgentRunner {
         : undefined;
     const hands = this.dexter.hands;
     const model = hands && !recording ? `${provider.model} + ${hands.name}` : provider.model;
+    const { startedBy } = options;
     const session = this.sessions.start({
+      ...(options.sessionId ? { id: options.sessionId } : {}),
       goal,
       model,
       ...(options.startUrl ? { startUrl: options.startUrl } : {}),
       ...(options.automationId ? { automationId: options.automationId } : {}),
+      ...(startedBy ? { startedBy } : {}),
       ...(plan ? { plan } : {}),
     });
     const sentTo = this.models.state().active?.sentTo;
@@ -139,51 +266,12 @@ export class AgentRunner {
       model,
       sessionId: session.id,
       ...(sentTo ? { sentTo } : {}),
+      ...(startedBy ? { startedBy } : {}),
       ...(plan ? { plan } : {}),
       ...(plan && options.fromStep ? { fromStep: options.fromStep } : {}),
     });
 
     const actions: { planStep?: number; recorded: RecordedAction }[] = [];
-    const record = (event: AgentEvent | PlanEvent) => {
-      if (event.type === 'plan-step') {
-        this.sessions.updatePlanStep(session.id, event.index, {
-          status: event.status,
-          ...(event.status === 'done' && event.message ? { result: event.message } : {}),
-        });
-      } else if (event.type === 'plan-add') {
-        this.sessions.addPlanStep(session.id, event.index, event.step);
-      } else if (event.type === 'plan-checks') {
-        this.sessions.setPlanChecks(session.id, event.checks, event.domains);
-      } else if (event.type === 'decision') {
-        this.sessions.updateStep(session.id, event.step, {
-          action: event.description,
-          thought: event.thought,
-          ...('planStep' in event ? { planStep: event.planStep } : {}),
-        });
-      } else if (event.type === 'outcome') {
-        this.sessions.updateStep(session.id, event.step, { ok: event.ok, outcome: event.message });
-        if (event.recorded) {
-          actions.push({
-            recorded: event.recorded,
-            ...('planStep' in event ? { planStep: event.planStep } : {}),
-          });
-        }
-      } else if (event.type === 'notice') {
-        this.sessions.addNote(session.id, event.step, event.message);
-      } else if (event.type === 'finished') {
-        void this.browser.driver
-          .currentUrl()
-          .catch(() => '')
-          .then((endUrl) => {
-            this.sessions.finish(session.id, {
-              status: event.status,
-              message: event.message,
-              tokens: event.tokens,
-              ...(endUrl ? { endUrl } : {}),
-            });
-          });
-      }
-    };
     let outcome: RunOutcome = {
       status: 'error',
       message: 'The run ended without a result',
@@ -193,32 +281,21 @@ export class AgentRunner {
       if (event.type === 'finished') {
         outcome = { status: event.status, message: event.message, sessionId: session.id };
       }
-      record(event);
+      if (event.type === 'outcome' && event.recorded) {
+        actions.push({
+          recorded: event.recorded,
+          ...('planStep' in event ? { planStep: event.planStep } : {}),
+        });
+      }
+      this.record(session.id, event);
       this.send(event);
     };
 
     const common = {
-      driver: this.browser.driver,
+      ...this.context(controller.signal, secrets, accounts, sentTo, startedBy),
       provider,
-      signal: controller.signal,
-      secrets,
-      accounts,
-      connectors: this.connectors.forRun(),
-      ...(sentTo ? { sentTo } : {}),
       ...(hands ? { hands } : {}),
       askWhenStuck: options.askWhenStuck ?? true,
-      checkpoint: () => this.pauseGate?.promise ?? Promise.resolve(),
-      confirm: async (request: Parameters<Parameters<typeof runGoal>[0]['confirm']>[0]) =>
-        (await this.request({
-          kind: 'confirm',
-          gate: request.gate,
-          description: request.description,
-          ...(request.action ? { action: request.action } : {}),
-        })) === true,
-      askUser: async (question: string, details: AskDetails = {}) => {
-        const answer = await this.request({ kind: 'ask', question, ...details });
-        return typeof answer === 'string' && answer.trim() ? answer : null;
-      },
     };
 
     try {
@@ -270,7 +347,13 @@ export class AgentRunner {
           },
         });
       } else {
-        await runGoal({ ...common, goal, maxSteps: ACTIONS_PER_GOAL, onEvent: relay });
+        await runGoal({
+          ...common,
+          goal,
+          maxSteps: ACTIONS_PER_GOAL,
+          ...(options.allowedDomains ? { allowedDomains: options.allowedDomains } : {}),
+          onEvent: relay,
+        });
       }
       if (outcome.status === 'done') {
         const known = [...secrets, ...accounts.secrets];
@@ -290,16 +373,89 @@ export class AgentRunner {
         }
       }
     } finally {
-      this.controller = null;
-      this.setPaused(false);
-      this.closeAll();
+      this.release();
     }
     return outcome;
   }
 
+  /** What every run gets from the app: the browser, what it may use, and how to ask the user. */
+  private context(
+    signal: AbortSignal,
+    secrets: ReturnType<SecretVault['reveal']>,
+    accounts: ReturnType<AccountVault['forRun']>,
+    sentTo: string | undefined,
+    startedBy: 'mcp' | undefined,
+  ) {
+    // Reading a file asks first when its text may leave this PC.
+    const readers = [sentTo, startedBy === 'mcp' ? MCP_CLIENT : undefined].filter(Boolean);
+    return {
+      driver: this.browser.driver,
+      signal,
+      secrets,
+      accounts,
+      connectors: this.connectors.forRun(),
+      ...(readers.length > 0 ? { sentTo: readers.join(' and ') } : {}),
+      checkpoint: () => this.pauseGate?.promise ?? Promise.resolve(),
+      confirm: async (request: Parameters<Parameters<typeof runGoal>[0]['confirm']>[0]) =>
+        (await this.request({
+          kind: 'confirm',
+          gate: request.gate,
+          description: request.description,
+          ...(request.action ? { action: request.action } : {}),
+        })) === true,
+      askUser: async (question: string, details: AskDetails = {}) => {
+        const answer = await this.request({ kind: 'ask', question, ...details });
+        return typeof answer === 'string' && answer.trim() ? answer : null;
+      },
+    };
+  }
+
+  /** Keep what happens during a run in its session. */
+  private record(id: string, event: AgentEvent | PlanEvent): void {
+    if (event.type === 'plan-step') {
+      this.sessions.updatePlanStep(id, event.index, {
+        status: event.status,
+        ...(event.status === 'done' && event.message ? { result: event.message } : {}),
+      });
+    } else if (event.type === 'plan-add') {
+      this.sessions.addPlanStep(id, event.index, event.step);
+    } else if (event.type === 'plan-checks') {
+      this.sessions.setPlanChecks(id, event.checks, event.domains);
+    } else if (event.type === 'decision') {
+      this.sessions.updateStep(id, event.step, {
+        action: event.description,
+        thought: event.thought,
+        ...('planStep' in event ? { planStep: event.planStep } : {}),
+      });
+    } else if (event.type === 'outcome') {
+      this.sessions.updateStep(id, event.step, { ok: event.ok, outcome: event.message });
+    } else if (event.type === 'notice') {
+      this.sessions.addNote(id, event.step, event.message);
+    } else if (event.type === 'finished') {
+      void this.browser.driver
+        .currentUrl()
+        .catch(() => '')
+        .then((endUrl) => {
+          this.sessions.finish(id, {
+            status: event.status,
+            message: event.message,
+            tokens: event.tokens,
+            ...(endUrl ? { endUrl } : {}),
+          });
+        });
+    }
+  }
+
+  /** The run is over: another one may start, and nothing it asked stays open. */
+  private release(): void {
+    this.controller = null;
+    this.setPaused(false);
+    this.closeAll();
+  }
+
   /** Open an account's sign-in page and sign in, for the Accounts section. No model is involved. */
   async signIn(id: string): Promise<AccountSignInView> {
-    if (this.running || this.starting) {
+    if (this.running) {
       throw new Error('The browser is busy with a goal. Stop it or wait for it to end.');
     }
     const account = this.accounts.reveal().find((a) => a.id === id);
@@ -310,7 +466,9 @@ export class AgentRunner {
       await driver.navigate(account.loginUrl ?? `https://${account.site}`);
       await driver.refuseCookies({ waitMs: 1500 }).catch(() => null);
       const { site, username, password } = account;
-      const found = await driver.hasSignInForm({ waitMs: 5000 });
+      const found =
+        (await driver.hasSignInForm({ waitMs: 5000, login: username })) ||
+        (await driver.openSignInForm({ login: username }));
       const result = found ? await driver.signIn({ site, username, password }) : null;
       if (!result) {
         return {
@@ -370,13 +528,13 @@ export class AgentRunner {
     );
   }
 
-  /** Stands for the model during a replay: loads the chosen one on the first question to it. */
-  private providerIfNeeded(): LlmProvider {
+  /** Stands for the model of a run that may not need it: loads it on the first question. */
+  private providerIfNeeded(model: string): LlmProvider {
     let ready: Promise<LlmProvider> | undefined;
     return {
-      id: 'replay',
-      label: 'Replay',
-      model: 'Replay, no model',
+      id: 'if-needed',
+      label: model,
+      model,
       chat: async (request) => {
         ready ??= this.readyProvider();
         return (await ready).chat(request);

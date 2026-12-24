@@ -8,7 +8,6 @@ import type {
   ModelsState,
 } from '../../shared/ipc';
 import { api } from './api';
-import { formatBytes } from './format';
 import { PlanCard, type PlanDraft } from './PlanCard';
 
 /** How Run works: plan then run, plan and let the user review it, or run the goal directly. */
@@ -71,8 +70,11 @@ type Entry =
       at: number;
       sessionId: string;
       sentTo?: string;
+      startedBy?: 'mcp';
       /** The plan's step instructions, to label the actions of each step. */
       plan?: string[];
+      /** These steps are the blocks of an automation. */
+      blocks?: true;
     }
   | {
       key: string;
@@ -99,6 +101,8 @@ type Entry =
       sessionId?: string;
       goal?: string;
       sentTo?: string;
+      startedBy?: 'mcp';
+      blocks?: true;
     };
 
 function reduce(entries: Entry[], event: AgentEventView): Entry[] {
@@ -120,7 +124,9 @@ function reduce(entries: Entry[], event: AgentEventView): Entry[] {
           at: Date.now(),
           sessionId: event.sessionId,
           ...(event.sentTo ? { sentTo: event.sentTo } : {}),
+          ...(event.startedBy ? { startedBy: event.startedBy } : {}),
           ...(event.plan ? { plan: event.plan.steps.map((step) => step.instruction) } : {}),
+          ...(event.blocks ? { blocks: true } : {}),
         },
       ];
     case 'thinking':
@@ -190,6 +196,8 @@ function reduce(entries: Entry[], event: AgentEventView): Entry[] {
           tokens: event.tokens,
           ...(start?.kind === 'start' ? { sessionId: start.sessionId, goal: start.goal } : {}),
           ...(start?.kind === 'start' && start.sentTo ? { sentTo: start.sentTo } : {}),
+          ...(start?.kind === 'start' && start.startedBy ? { startedBy: start.startedBy } : {}),
+          ...(start?.kind === 'start' && start.blocks ? { blocks: true } : {}),
         },
       ];
     }
@@ -226,6 +234,7 @@ export function AgentPanel({
   const [mode, setMode] = useState<RunMode>(
     () => (localStorage.getItem(MODE_KEY) as RunMode | null) ?? 'direct',
   );
+  const [goalOpen, setGoalOpen] = useState(false);
   const [plan, setPlan] = useState<PlanDraft | null>(null);
   const [planGoal, setPlanGoal] = useState('');
   const [planning, setPlanning] = useState(false);
@@ -248,7 +257,8 @@ export function AgentPanel({
   useEffect(() => {
     if (!draft) return;
     setGoal(draft.text);
-    goalBox.current?.focus();
+    setGoalOpen(true);
+    setTimeout(() => goalBox.current?.focus());
   }, [draft]);
 
   // Escape stops a run from anywhere in the panel, like the Stop button.
@@ -267,8 +277,10 @@ export function AgentPanel({
         setEntries((current) => reduce(current, event));
         if (event.type === 'started') {
           setRunning(true);
+          // The blocks of an automation are edited in Automations, not here.
+          if (event.blocks) setPlan(null);
           // A plan started from elsewhere (an automation): show it.
-          if (event.plan) {
+          else if (event.plan) {
             const started = event.plan;
             setPlan(
               (current) =>
@@ -449,9 +461,36 @@ export function AgentPanel({
         </button>
       </div>
 
-      {!active && models && <GettingStarted models={models} onOpenModels={onOpenModels} />}
+      {running && !goalOpen && (
+        <div className="row">
+          <button type="button" className="stop" onClick={() => api.stopGoal()}>
+            Stop
+          </button>
+          <button type="button" className="secondary" onClick={() => api.pauseGoal(!paused)}>
+            {paused ? 'Resume' : 'Pause'}
+          </button>
+          <span className="hint">{paused ? 'Paused before its next action.' : 'Esc to stop.'}</span>
+        </div>
+      )}
 
-      <form className="card" onSubmit={run}>
+      <button
+        type="button"
+        className="free-goal"
+        aria-expanded={goalOpen}
+        onClick={() => setGoalOpen(!goalOpen)}
+      >
+        <span aria-hidden>{goalOpen ? '▾' : '▸'}</span> Let the agent improvise
+        <span className="pill">experimental</span>
+      </button>
+      <form className="card" onSubmit={run} hidden={!goalOpen}>
+        <p className="hint small">
+          The agent finds its own way to a goal, one action at a time. Small models often get lost
+          on the way:{' '}
+          <button type="button" className="link" onClick={onOpenAutomations}>
+            an automation made of blocks
+          </button>{' '}
+          is faster and surer.
+        </p>
         <label htmlFor="goal" className="label">
           Goal
         </label>
@@ -581,7 +620,8 @@ export function AgentPanel({
         <div className="log">
           {entries.length === 0 && (
             <p className="hint">
-              Each action the agent takes appears here, with what it saw and why it acted.
+              Run an automation and follow it here, block by block. Whatever needs your OK is asked
+              here too.
             </p>
           )}
           {entries
@@ -615,6 +655,9 @@ function PlanDivider({ entries, index }: { entries: Entry[]; index: number }) {
     .reverse()
     .find((e) => e.kind === 'start');
   const instruction = start?.kind === 'start' ? start.plan?.[entry.planStep] : undefined;
+  if (start?.kind === 'start' && start.blocks) {
+    return <div className="plan-divider">{instruction}</div>;
+  }
   return (
     <div className="plan-divider">
       Step {entry.planStep + 1}
@@ -661,7 +704,10 @@ function EntryView({ entry, onOpenAutomations }: { entry: Entry; onOpenAutomatio
       return (
         <div className="entry start">
           <strong>{entry.goal}</strong>
-          <span className="hint">with {entry.model}</span>
+          <span className="hint">
+            with {entry.model}
+            {entry.startedBy === 'mcp' && ', asked by another app (MCP)'}
+          </span>
         </div>
       );
     case 'step':
@@ -798,7 +844,10 @@ function EntryView({ entry, onOpenAutomations }: { entry: Entry; onOpenAutomatio
               {entry.sentTo ? `sent to ${entry.sentTo}` : 'all on this PC'}
             </span>
           )}
-          {entry.status === 'done' && entry.sessionId && entry.goal && (
+          {entry.startedBy === 'mcp' && (
+            <span className="hint small">The result went to the app that asked for it</span>
+          )}
+          {entry.status === 'done' && !entry.blocks && entry.sessionId && entry.goal && (
             <div className="row">
               {saved ? (
                 <span className="hint">
@@ -823,59 +872,4 @@ function EntryView({ entry, onOpenAutomations }: { entry: Entry; onOpenAutomatio
         </div>
       );
   }
-}
-
-/** First run: what to do, with the recommended model one click away. */
-function GettingStarted({
-  models,
-  onOpenModels,
-}: {
-  models: ModelsState;
-  onOpenModels: () => void;
-}) {
-  const recommended = models.catalog.find((m) => m.recommended);
-  const download = recommended?.download;
-  return (
-    <div className="card getting-started">
-      <strong>Get started in three steps</strong>
-      <ol>
-        <li>
-          Download a model. It runs on this PC: nothing is sent anywhere.
-          {recommended && !recommended.installed && (
-            <div className="row">
-              {download?.status === 'downloading' ? (
-                <>
-                  <progress value={download.receivedBytes} max={download.totalBytes || 1} />
-                  <span className="hint">
-                    {Math.floor((download.receivedBytes / (download.totalBytes || 1)) * 100)} %
-                  </span>
-                </>
-              ) : (
-                <button type="button" onClick={() => api.downloadModel(recommended.source)}>
-                  Download {recommended.source.name} ({formatBytes(recommended.source.sizeBytes)})
-                </button>
-              )}
-            </div>
-          )}
-          {recommended?.installed && (
-            <div className="row">
-              <button
-                type="button"
-                onClick={() => void api.useModel({ kind: 'built-in', id: recommended.id })}
-              >
-                Use {recommended.source.name}
-              </button>
-            </div>
-          )}
-          <div>
-            <button type="button" className="link" onClick={onOpenModels}>
-              Other models
-            </button>
-          </div>
-        </li>
-        <li>Describe a goal in plain words, in any language.</li>
-        <li>Watch each step in the browser. Risky actions wait for your OK.</li>
-      </ol>
-    </div>
-  );
 }

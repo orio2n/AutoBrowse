@@ -77,6 +77,9 @@ const section = (ui: Page, name: string) =>
 async function runGoal(ui: Page, goal: string): Promise<void> {
   await section(ui, 'Browser').click();
   await ui.getByRole('tab', { name: 'Agent' }).click();
+  if (!(await ui.locator('#goal').isVisible())) {
+    await ui.getByRole('button', { name: 'Let the agent improvise' }).click();
+  }
   await ui.locator('#goal').fill(goal);
   await ui.getByRole('button', { name: 'Run' }).click();
 }

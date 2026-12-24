@@ -73,6 +73,7 @@ const api: AutoBrowseApi = {
   onSessionsChanged: (listener) => subscribe<SessionSummaryView[]>(IPC.sessionsChanged, listener),
 
   automations: () => ipcRenderer.invoke(IPC.automationsList),
+  draftAutomation: (description) => ipcRenderer.invoke(IPC.automationsDraft, description),
   saveAutomation: (input) => ipcRenderer.invoke(IPC.automationsSave, input),
   saveSessionAsAutomation: (sessionId) => ipcRenderer.invoke(IPC.automationsSaveSession, sessionId),
   deleteAutomation: (id) => ipcRenderer.invoke(IPC.automationsDelete, id),

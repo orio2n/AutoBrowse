@@ -34,7 +34,7 @@ export function StatusIcon({ status }: { status: SessionView['status'] }) {
   );
 }
 
-/** Every goal the agent ran: search, review the steps, run again, or keep as an automation. */
+/** Every run, of an automation or of a goal: search, review the steps, run again. */
 export function SessionsView({
   onRunGoal,
   onOpenAutomations,
@@ -105,14 +105,14 @@ export function SessionsView({
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search goals and results"
+          placeholder="Search runs and results"
           aria-label="Search sessions"
         />
         <div className="list" role="list">
           {sessions.length === 0 && (
             <p className="hint empty">
-              No sessions yet. Every goal you run in the Browser section is kept here with its
-              steps, so you can review it, run it again, or save it as an automation.
+              No sessions yet. Every run of an automation is kept here with what each block did and
+              found.
             </p>
           )}
           {groups.map((group) => (
@@ -150,7 +150,7 @@ export function SessionsView({
       <section className="split-detail">
         {!selected ? (
           <div className="empty-detail">
-            <p className="hint">Choose a session to see what the agent did, step by step.</p>
+            <p className="hint">Choose a session to see what was done, step by step.</p>
           </div>
         ) : (
           <article className="detail">
@@ -163,6 +163,7 @@ export function SessionsView({
               {selected.model}
               {selected.tokens > 0 && ` · ${selected.tokens.toLocaleString()} tokens`}
               {selected.startUrl && ` · started on ${selected.startUrl}`}
+              {selected.startedBy === 'mcp' && ' · asked by another app (MCP)'}
             </div>
             {selected.message && (
               <div className={`result ${selected.status === 'done' ? 'ok' : 'error'}`}>
@@ -170,23 +171,31 @@ export function SessionsView({
               </div>
             )}
             <div className="row actions">
-              <button
-                type="button"
-                disabled={selected.status === 'running'}
-                onClick={() => onRunGoal(selected.goal, selected.startUrl)}
-              >
-                Run again
-              </button>
-              <button
-                type="button"
-                className="secondary"
-                disabled={selected.status === 'running'}
-                onClick={() =>
-                  void api.saveSessionAsAutomation(selected.id).then((a) => setSaved(a.name))
-                }
-              >
-                Save as automation
-              </button>
+              {selected.blocks ? (
+                <button type="button" onClick={onOpenAutomations}>
+                  Open Automations
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={selected.status === 'running'}
+                    onClick={() => onRunGoal(selected.goal, selected.startUrl)}
+                  >
+                    Run again
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={selected.status === 'running'}
+                    onClick={() =>
+                      void api.saveSessionAsAutomation(selected.id).then((a) => setSaved(a.name))
+                    }
+                  >
+                    Save as automation
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 className="secondary danger"
@@ -209,7 +218,7 @@ export function SessionsView({
             )}
             {selected.plan && (
               <>
-                <div className="label">Plan</div>
+                <div className="label">{selected.blocks ? 'Blocks' : 'Plan'}</div>
                 {selected.plan.checks && (
                   <ul className="plan-checks" aria-label="To achieve">
                     {selected.plan.checks.map((check) => (
@@ -244,11 +253,17 @@ export function SessionsView({
             )}
             <div className="label">Actions</div>
             <ol className="steps">
-              {selected.steps.map((step) => (
+              {selected.steps.map((step, i) => (
                 <li key={step.step} className={step.ok === false ? 'error' : step.ok ? 'ok' : ''}>
-                  {step.planStep !== undefined && selected.plan && (
-                    <div className="hint small">Step {step.planStep + 1}</div>
-                  )}
+                  {step.planStep !== undefined &&
+                    selected.plan &&
+                    step.planStep !== selected.steps[i - 1]?.planStep && (
+                      <div className="hint small">
+                        {selected.blocks
+                          ? selected.plan.steps[step.planStep]?.instruction
+                          : `Step ${step.planStep + 1}`}
+                      </div>
+                    )}
                   {step.notes?.map((note) => (
                     <div key={note} className="notice">
                       {note}

@@ -166,8 +166,7 @@ try {
   await section('Automations').click();
   await ui.getByRole('button', { name: 'New automation' }).click();
   await ui.getByPlaceholder(/Morning price check/).fill('Shop search');
-  await ui.getByLabel('Goal of block 1').fill('Search the shop for cats');
-  await ui.getByLabel('Start page of block 1').fill(`${base}/`);
+  await ui.getByLabel('Address of block 1').fill(`${base}/`);
   // A schedule: two times a day, not on Saturdays; then a notification block at the end.
   await ui.getByRole('radio', { name: 'On a schedule' }).click();
   await ui.getByRole('button', { name: '+ Add a time' }).click();
@@ -267,6 +266,7 @@ try {
   }
   await section('Browser').click();
   await ui.getByRole('tab', { name: 'Agent' }).click();
+  await ui.getByRole('button', { name: 'Let the agent improvise' }).click();
   await ui.getByRole('radio', { name: 'Run directly' }).click();
   await ui.locator('#goal').fill('Say hello');
   await ui.getByRole('button', { name: 'Run' }).click();
@@ -321,6 +321,9 @@ try {
   });
   await ui.getByRole('button', { name: '{{word}}' }).waitFor();
   await ui.getByRole('textbox', { name: 'Name', exact: true }).fill('Words');
+  await ui.getByRole('button', { name: 'Add a block at the end' }).click();
+  await ui.getByRole('menuitem', { name: /Let the agent improvise/ }).click();
+  await ui.getByRole('button', { name: 'Delete block 1' }).click();
   await ui.getByLabel('Goal of block 1').fill('Search for {{word}}');
   await ui.getByLabel('Start page of block 1').fill(base);
   await ui.getByRole('radio', { name: 'Replay, no model' }).click();

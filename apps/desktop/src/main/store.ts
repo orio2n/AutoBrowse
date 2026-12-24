@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Plan, PlanCheck, Recording, StepStatus } from '@autobrowse/agent';
+import type { Plan, PlanCheck, RecordedTarget, Recording, StepStatus } from '@autobrowse/agent';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type {
@@ -86,18 +86,23 @@ export class SessionStore {
   }
 
   start(input: {
+    id?: string;
     goal: string;
     model: string;
     startUrl?: string;
     automationId?: string;
+    startedBy?: 'mcp';
     plan?: Plan;
+    blocks?: true;
   }): SessionView {
     const session: SessionView = {
-      id: randomUUID(),
+      id: input.id ?? randomUUID(),
       goal: input.goal,
       model: input.model,
       ...(input.startUrl ? { startUrl: input.startUrl } : {}),
       ...(input.automationId ? { automationId: input.automationId } : {}),
+      ...(input.startedBy ? { startedBy: input.startedBy } : {}),
+      ...(input.blocks ? { blocks: true } : {}),
       ...(input.plan
         ? {
             plan: {
@@ -399,6 +404,16 @@ export class AutomationStore {
     if (!automation) return;
     if (table) automation.table = table;
     else delete automation.table;
+    this.changed();
+  }
+
+  /** Remember the controls the model found for a block, to go straight to them next time. */
+  rememberTargets(id: string, nodeId: string, targets: Record<string, RecordedTarget>): void {
+    const node = this.automations
+      .find((a) => a.id === id)
+      ?.workflow.nodes.find((n) => n.id === nodeId);
+    if (node?.kind !== 'fill' && node?.kind !== 'click') return;
+    node.targets = { ...node.targets, ...targets };
     this.changed();
   }
 

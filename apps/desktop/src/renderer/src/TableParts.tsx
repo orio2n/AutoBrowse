@@ -6,7 +6,7 @@ import { STATUS_LABEL } from './SessionsView';
 
 const PREVIEW_ROWS = 3;
 
-/** In the editor: the CSV file an automation runs for, and the columns to use in goals. */
+/** In the editor: the CSV file an automation runs for, and the columns to use in blocks. */
 export function TableBlock({
   table,
   onChange,
@@ -55,7 +55,7 @@ export function TableBlock({
                 key={name}
                 type="button"
                 className="pill column"
-                title="Copy, then paste it in a goal"
+                title="Copy, then paste it in a block"
                 onClick={() => void navigator.clipboard.writeText(`{{${name}}}`)}
               >
                 {`{{${name}}}`}
@@ -65,15 +65,15 @@ export function TableBlock({
           <TableGrid columns={table.columns} rows={table.rows.slice(0, PREVIEW_ROWS)} />
           {table.total > PREVIEW_ROWS && (
             <p className="hint small">
-              … and {table.total - PREVIEW_ROWS} more. Write a column in a goal as{' '}
+              … and {table.total - PREVIEW_ROWS} more. Write a column in a block as{' '}
               <code>{`{{${table.columns[0]}}}`}</code>.
             </p>
           )}
         </>
       ) : (
         <p className="hint">
-          Its first line names the columns. Use them in goals: “Create an account for{' '}
-          <code>{'{{name}}'}</code>”.
+          Its first line names the columns. Use them in blocks: <code>{'{{email}}'}</code> types the
+          email of each row.
         </p>
       )}
       <div>
@@ -137,12 +137,15 @@ export function TableResults({ automation }: { automation: AutomationView }) {
     };
   }, [id, summary?.done, summary?.failed, runningRow]);
   if (!table) return null;
+  // Values copied from the pages, one column each, as in the exported file.
+  const names = [...new Set(table.rows.flatMap((r) => Object.keys(r.found ?? {})))];
   return (
     <TableGrid
-      columns={['#', ...table.columns, 'status', 'result']}
+      columns={['#', ...table.columns, ...names, 'status', 'result']}
       rows={table.rows.map((row, i) => [
         String(i + 1),
         ...row.values,
+        ...names.map((name) => row.found?.[name] ?? ''),
         runningRow === i
           ? 'Running…'
           : row.status

@@ -5,10 +5,12 @@ import type {
   Gate,
   Plan,
   PlanCheck,
+  RecordedTarget,
   Recording,
   RunStatus,
   StepDecision,
   StepStatus,
+  Task,
 } from '@autobrowse/agent';
 import type { CloudProviderId } from '@autobrowse/inference';
 
@@ -51,6 +53,7 @@ export const IPC = {
   sessionsChanged: 'sessions:changed',
   automationsList: 'automations:list',
   automationsSave: 'automations:save',
+  automationsDraft: 'automations:draft',
   automationsSaveSession: 'automations:save-session',
   automationsDelete: 'automations:delete',
   automationsRun: 'automations:run',
@@ -404,6 +407,8 @@ export interface SessionView {
   /** Page the run ended on. */
   endUrl?: string;
   automationId?: string;
+  /** Another app started it over MCP. */
+  startedBy?: 'mcp';
   startedAt: string;
   endedAt?: string;
   status: RunStatus | 'running';
@@ -420,6 +425,8 @@ export interface SessionView {
   };
   /** What it did, in a form that can be replayed without the model. */
   recording?: Recording;
+  /** The blocks of an automation, not a goal: `goal` is its name, and `plan` its blocks. */
+  blocks?: true;
 }
 
 export type SessionSummaryView = Omit<SessionView, 'steps' | 'plan' | 'recording'> & {
@@ -462,6 +469,8 @@ export interface TableRowView {
   /** Missing until the row has run. */
   status?: WorkflowRunView['status'];
   result?: string;
+  /** What its "Get information" blocks copied, by name. */
+  found?: Record<string, string>;
   at?: string;
 }
 
@@ -477,11 +486,23 @@ export interface RecordingProposal {
   changes: string[];
 }
 
+/** A block that does one small job in the page (ADR-022). */
+export type TaskNode = Task & {
+  id: string;
+  /** What to do when it does not succeed. */
+  onFailure: 'stop' | 'continue';
+  /** Controls the model found on an earlier run, by the words of the block. Set by the app. */
+  targets?: Record<string, RecordedTarget>;
+};
+
 /**
- * One block of a workflow. `{{previous}}` in a goal or message is the previous run's result, and
- * `{{column}}` the value of that column when the automation runs for each row of a table.
+ * One block of a workflow. In its texts, `{{previous}}` is the last text found, `{{name}}` a value
+ * copied by a "Get information" block, and `{{column}}` the value of that column when the
+ * automation runs for each row of a table.
  */
 export type WorkflowNode =
+  | TaskNode
+  /** A goal the agent carries out by itself: it improvises its actions. */
   | {
       id: string;
       kind: 'run';
@@ -499,7 +520,15 @@ export type WorkflowNode =
       onFailure: 'stop' | 'continue';
     }
   | { id: string; kind: 'wait'; minutes: number }
-  | { id: string; kind: 'condition'; check: 'succeeded' | 'failed' | 'contains'; text?: string }
+  | {
+      id: string;
+      kind: 'condition';
+      /** `below` and `above` compare numbers. */
+      check: 'succeeded' | 'failed' | 'contains' | 'below' | 'above';
+      /** The value looked at, by name; missing: the last text found. */
+      of?: string;
+      text?: string;
+    }
   | { id: string; kind: 'notify'; message: string };
 
 export type WorkflowNodeKind = WorkflowNode['kind'];
@@ -507,6 +536,14 @@ export type WorkflowNodeKind = WorkflowNode['kind'];
 export interface Workflow {
   trigger: Trigger;
   nodes: WorkflowNode[];
+}
+
+/** Blocks proposed by the model from a description, for the user to correct and save. */
+export interface AutomationDraftView {
+  name: string;
+  workflow: Workflow;
+  /** What to look at before saving. */
+  notes: string[];
 }
 
 /** What the user edits. */
@@ -523,9 +560,11 @@ export interface AutomationInput {
 
 export interface WorkflowRunView {
   at: string;
-  trigger: 'manual' | 'schedule';
+  trigger: 'manual' | 'schedule' | 'mcp';
   status: RunStatus | 'skipped';
   message: string;
+  /** What its "Get information" blocks copied, by name. */
+  found?: Record<string, string>;
   sessionIds: string[];
 }
 
@@ -568,6 +607,12 @@ export interface RunGoalOptions {
   recording?: Recording;
   /** False when nobody is expected to be there: a stuck run then ends instead of asking. */
   askWhenStuck?: boolean;
+  /** Without a plan: the sites the run may visit without asking. Set by the app's own code. */
+  allowedDomains?: string[];
+  /** Another app started it over MCP, and gets its result. Set by the app's own code. */
+  startedBy?: 'mcp';
+  /** The id its session must have. Set by the app's own code. */
+  sessionId?: string;
 }
 
 // ── agent ──────────────────────────────────────────────────────────────────
@@ -600,8 +645,11 @@ export type AgentEventView =
       model: string;
       sessionId: string;
       sentTo?: string;
+      startedBy?: 'mcp';
       plan?: Plan;
       fromStep?: number;
+      /** The blocks of an automation: `plan` holds them, and is not one to edit. */
+      blocks?: true;
     }
   | { type: 'paused'; paused: boolean }
   | { type: 'request'; request: AgentRequest }
@@ -673,6 +721,8 @@ export interface AutoBrowseApi {
   onSessionsChanged(listener: (sessions: SessionSummaryView[]) => void): () => void;
 
   automations(): Promise<AutomationView[]>;
+  /** Ask the model for the blocks that do what this text describes. Nothing is saved nor run. */
+  draftAutomation(description: string): Promise<AutomationDraftView>;
   /** Create (no id) or update an automation; rejects with a readable error. */
   saveAutomation(input: AutomationInput & { id?: string }): Promise<AutomationView>;
   /** A one-block automation from a past run: its goal, start page and plan. */
