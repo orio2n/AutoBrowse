@@ -9,6 +9,7 @@ export const STATUS_LABEL: Record<SessionView['status'], string> = {
   failed: 'Could not finish',
   stopped: 'Stopped',
   'max-steps': 'Out of steps',
+  refused: 'Refused by the site',
   error: 'Error',
 };
 
@@ -20,6 +21,7 @@ export function StatusIcon({ status }: { status: SessionView['status'] }) {
     error: '✗',
     stopped: '■',
     'max-steps': '…',
+    refused: '!',
   }[status];
   return (
     <span

@@ -213,6 +213,11 @@ export async function runReplay(options: ReplayOptions): Promise<ReplayResult> {
     // The turn that only says "done" is not an action.
     actions += Math.max(0, replayed.steps - 1);
     if (replayed.status === 'stopped') return finish('stopped', replayed.message);
+    // The model would only ask more of a site that refuses.
+    if (replayed.status === 'refused') {
+      setStatus(index, 'failed', replayed.message);
+      return finish('refused', replayed.message);
+    }
     if (replayed.status === 'done') {
       results.push('done');
       setStatus(index, 'done');

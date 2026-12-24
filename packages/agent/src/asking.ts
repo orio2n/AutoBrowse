@@ -29,7 +29,7 @@ export const NOT_A_CHECK = 'This is not a check, go on';
 const HUMAN_CHECK =
   /\b(i(['’]?m| am) (a )?human|(i['’]?m |i am )?not a robot|(verify|confirm|prove)( that)? you(['’]re| are) (a )?(human|not a robot)|press (and|&) hold|captcha|je (ne )?suis (pas un robot|humain)|vérifiez que vous êtes humain)\b/i;
 /** A page with fewer controls than this, whose text speaks of a check, is that check. */
-const SMALL_PAGE = 25;
+export const SMALL_PAGE = 25;
 
 /**
  * Whether the page asks to prove that a person is there. Answering it for the user is a non-goal:

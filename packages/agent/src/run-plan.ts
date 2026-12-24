@@ -175,6 +175,11 @@ export async function runPlan(options: PlanRunOptions): Promise<PlanRunResult> {
       actions += run.steps;
       tokens += run.tokens;
       if (run.status === 'stopped') return finish('stopped', run.message);
+      if (run.status === 'refused') {
+        statuses[index] = 'failed';
+        emit({ type: 'plan-step', index, status: 'failed', message: run.message });
+        return finish('refused', run.message);
+      }
 
       let failure: string | undefined;
       if (run.status === 'done') {

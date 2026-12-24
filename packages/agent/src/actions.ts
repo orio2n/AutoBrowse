@@ -150,6 +150,20 @@ export interface DecisionSchemaOptions {
   gesture?: boolean;
   /** Offer the actions on the user's files (only when the goal needs a folder). */
   files?: boolean;
+  /** Actions that lead nowhere on this page (never `done` nor `fail`). */
+  without?: readonly ActionType[];
+  /** The numbers each action may name. An action with none is not offered. */
+  refs?: Partial<Record<'click' | 'type' | 'select', readonly number[]>>;
+}
+
+/** The parts of the generated schema that are adjusted to the page. */
+interface DecisionSchema {
+  properties: {
+    action: Partial<Record<'oneOf' | 'anyOf', ActionSchema[]>>;
+  };
+}
+interface ActionSchema {
+  properties: { type: { const: ActionType }; ref?: unknown };
 }
 
 /** JSON Schema of a decision, for grammar-constrained or `response_format` generation. */
@@ -161,9 +175,19 @@ export function decisionJsonSchema(options: DecisionSchemaOptions = {}): Record<
       ...(options.files ? fileActions : []),
     ]),
   });
-  return z.toJSONSchema(offered, {
-    target: 'draft-7',
-  }) as Record<string, unknown>;
+  const schema = z.toJSONSchema(offered, { target: 'draft-7' }) as unknown as DecisionSchema;
+  const action = schema.properties.action;
+  const branches = action.oneOf ?? action.anyOf ?? [];
+  const kept = branches.flatMap((branch) => {
+    const type = branch.properties.type.const;
+    if (type !== 'done' && type !== 'fail' && options.without?.includes(type)) return [];
+    const refs = options.refs?.[type as 'click'];
+    if (!refs) return [branch];
+    if (refs.length === 0) return [];
+    return [{ ...branch, properties: { ...branch.properties, ref: { enum: refs } } }];
+  });
+  schema.properties.action = { ...action, [action.oneOf ? 'oneOf' : 'anyOf']: kept };
+  return schema as unknown as Record<string, unknown>;
 }
 
 /** Actions that touch the page, as opposed to control actions the agent loop handles itself. */

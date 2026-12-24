@@ -995,6 +995,7 @@ button.list-item.selected {
 }
 
 .status-icon.failed,
+.status-icon.refused,
 .status-icon.error {
   background: color-mix(in srgb, var(--error) 12%, transparent);
   color: var(--error);

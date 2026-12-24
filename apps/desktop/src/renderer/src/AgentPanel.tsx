@@ -50,6 +50,7 @@ const STATUS_TEXT = {
   failed: 'Could not finish',
   stopped: 'Stopped',
   'max-steps': 'Out of steps',
+  refused: 'Refused by the site',
   error: 'Error',
 } as const;
 

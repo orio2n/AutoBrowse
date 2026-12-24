@@ -1,5 +1,7 @@
 import {
   isPointerSurface,
+  isSignInAddress,
+  normalizeUrl,
   type BrowserDriver,
   type PageSnapshot,
   type PointerSurface,
@@ -7,12 +9,13 @@ import {
 } from '@autobrowse/browser';
 import { chatJson, type LlmProvider } from '@autobrowse/inference';
 import { errorMessage } from '@autobrowse/shared';
-import { accountHint, describeSignIn, type RunAccounts } from './accounts';
+import { accountHint, describeSignIn, goalAvoidsSignIn, type RunAccounts } from './accounts';
 import {
   DONE_BY_USER,
   doneMeansFailed,
   NOT_A_CHECK,
   showsHumanCheck,
+  SMALL_PAGE,
   type AskUser,
   type UserAnswer,
 } from './asking';
@@ -31,14 +34,23 @@ import {
   findFolder,
   type Connector,
 } from './connectors';
+import { Choices, goesInCircles, placeOf } from './choices';
 import { goalAcceptsCookies } from './cookies';
 import { executeAction } from './execute';
 import { correctAction, describeChange, nameOf, pageKey, relevantPassages } from './feedback';
-import { gateFor, type Gate } from './gates';
+import { gateFor, isUrlAllowed, type Gate } from './gates';
 import { gestureSucceeded, newPageText, pressGuard, type Hands } from './hands';
 import { detectLanguage } from './language';
+import { goalForbids, goalUploads, goalWantsOneFile } from './limits';
 import { renderExtraction, renderTurn, type HistoryEntry, type StepContext } from './prompts';
 import { recordAction, recordTarget, type RecordedAction } from './recording';
+import {
+  declinedSignIn,
+  goalHoldsPassword,
+  NO_SIGN_IN,
+  returnAddress,
+  signInQuestion,
+} from './sign-in-wall';
 import { fillSecrets, maskDeep, maskSecrets, secretNames, type AgentSecret } from './secrets';
 
 /**
@@ -46,7 +58,8 @@ import { fillSecrets, maskDeep, maskSecrets, secretNames, type AgentSecret } fro
  * turn (ADR-005), until the model says done or fail, the user stops, or the step budget runs out.
  */
 
-export type RunStatus = 'done' | 'failed' | 'stopped' | 'max-steps' | 'error';
+/** `refused`: a site refused to serve its pages, so nothing more should be asked of it now. */
+export type RunStatus = 'done' | 'failed' | 'stopped' | 'max-steps' | 'error' | 'refused';
 
 export type AgentEvent =
   | { type: 'thinking'; step: number }
@@ -129,11 +142,16 @@ export interface RunGoalOptions {
    */
   secondLook?: boolean;
   /**
-   * Chooses each action instead of the model (a replay). "wait" looks at the page again shortly;
-   * null ends the run as failed, so that the model can take over.
+   * Chooses each action instead of the model (a replay, a block of an automation). "wait" looks at
+   * the page again shortly; null ends the run as failed, so that the model can take over.
    */
-  decide?: (page: PageSnapshot, last: HistoryEntry | undefined) => Action | 'wait' | null;
+  decide?: (page: PageSnapshot, last: HistoryEntry | undefined) => Decided | Promise<Decided>;
+  /** A page already looked at for banners and sign-in forms: they are not waited for again. */
+  knownPage?: string;
 }
+
+/** What `decide` may answer. */
+export type Decided = Action | 'wait' | null;
 
 export interface RunResult {
   status: RunStatus;
@@ -151,6 +169,8 @@ const REPEAT_STOP = 5;
 const SAME_PAGE_TRIES = 2;
 /** After this many refused repetitions, the run stops. */
 const REFUSED_REPEATS_STOP = 3;
+/** How often the user is asked to sign in to a site that still shows its sign-in page. */
+const HAND_OVER_TRIES = 3;
 /** How much of a page too long to show is read to extract something from it. */
 const EXTRACT_CHARS = 9_000;
 
@@ -159,6 +179,8 @@ const approvedUploads = new WeakMap<readonly Connector[], Set<string>>();
 /** Files one upload may send. */
 const MAX_UPLOAD = 50;
 const MAX_FILE_CHARS = 4_000;
+/** When a site asks to wait longer than this, the run ends instead. */
+const MAX_SITE_WAIT_MS = 2 * 60_000;
 
 export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
   const { goal, driver, provider, signal } = options;
@@ -177,10 +199,9 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
     `${goal} ${options.step?.instruction ?? ''} ${(options.told ?? []).map((t) => t.answer).join(' ')}`,
     connectors,
   );
-  const schema = {
-    name: 'decision',
-    schema: decisionJsonSchema({ gesture: Boolean(hands), files: folders.length > 0 }),
-  };
+  const choices = new Choices();
+  // History before this point no longer counts to notice a run that goes round in circles.
+  let circlesFrom = 0;
   let tokens = 0;
   // `step` numbers actions for the events; `offset` makes a plan's numbering continue.
   const offset = Math.max(0, (options.firstActionNumber ?? 1) - 1);
@@ -192,15 +213,28 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
   let refusedRepeats = 0;
   let lookedTwice = !(options.secondLook ?? true);
   let askedToSend = false;
+  // Files were given to a site; and the model was told once that this is still to do.
+  let uploaded = false;
+  let askedToUpload = false;
   // Where the user said that a page is not a human check after all.
   const notChecks = new Set<string>();
+  // Refusals the user chose to go on from, and sites already waited for.
+  const passed = new Set<string>();
+  const waitedFor = new Set<string>();
   const told = options.told ?? [];
+  // The page the run was heading for when a site asked to sign in.
+  let heading: string | undefined;
+  // Sites the user signed in to by hand.
+  const byHand = new Set<string>();
+  // The model has something to type in a sign-in form, or the goal is not to sign in.
+  const signsInItself =
+    offered.length > 0 || goalHoldsPassword(goal) || goalAvoidsSignIn(goal) || !driver.onSignInPage;
   let limit = maxSteps;
   const refuseCookies =
     (options.cookieBanners ?? 'refuse') === 'refuse' && !goalAcceptsCookies(goal)
       ? driver.refuseCookies?.bind(driver)
       : undefined;
-  let lastPageUrl: string | undefined;
+  let lastPageUrl = options.knownPage;
 
   /** Something the browser does by itself before the step: shown to the user and the model. */
   const announce = (description: string, ok: boolean, message: string, forModel = message) => {
@@ -208,11 +242,15 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
     history.push(maskDeep({ description, ok, message: forModel }, secrets));
   };
 
-  /** Sign in with the saved account of this site when the page shows its sign-in form. */
-  const signInIfAsked = async (url: string, waitMs: number): Promise<void> => {
+  /** Sign in with the saved account of this site when it asks for it. True when that worked. */
+  const signInIfAsked = async (url: string, waitMs: number): Promise<boolean> => {
     const account = accounts?.find(url, goal);
-    if (!accounts || !account || accounts.status(account.id) || !driver.signIn) return;
-    if (!(await driver.hasSignInForm?.({ waitMs }).catch(() => false))) return;
+    if (!accounts || !account || accounts.status(account.id) || !driver.signIn) return false;
+    const login = account.username;
+    if (!(await driver.hasSignInForm?.({ waitMs, login }).catch(() => false))) {
+      // Many sites first ask how to sign in: go through those pages to the form.
+      if (!(await driver.openSignInForm?.({ login }).catch(() => false))) return false;
+    }
     if (account.askFirst) {
       const gate: Gate = {
         kind: 'sign-in',
@@ -221,24 +259,83 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
       const description = `Sign in to ${account.site} with the account "${account.label}"`;
       emit({ type: 'gate', step, gate, description });
       const allowed = await options.confirm({ gate, description });
-      if (signal?.aborted) return;
+      if (signal?.aborted) return false;
       if (!allowed) {
         accounts.record(account.id, 'refused');
         announce('Sign-in (handled by the browser)', false, describeSignIn(account, 'refused'));
-        return;
+        return false;
       }
     }
     const { site, username, password } = account;
     const result = await driver
       .signIn({ site, username, password })
       .catch(() => ({ status: 'incomplete' as const }));
-    if (!result) return;
+    if (!result) return false;
     accounts.record(account.id, result.status);
     announce(
       'Sign-in (handled by the browser)',
       result.status === 'signed-in' || result.status === 'needs-user',
       describeSignIn(account, result.status),
     );
+    return result.status === 'signed-in';
+  };
+
+  /** After a sign-in, go on to the page it was in the way of. */
+  const resumeHeading = async (): Promise<void> => {
+    const target = heading;
+    heading = undefined;
+    if (!target || !isUrlAllowed(target, options.allowedDomains)) return;
+    const here = await driver.currentUrl().catch(() => '');
+    if (placeOf(here) === placeOf(target)) return;
+    await driver.navigate(target).then(
+      () => announce('Back to the page of the goal', true, `Signed in: opened ${target}`),
+      () => undefined,
+    );
+  };
+
+  /**
+   * A page that is only about signing in: the browser does it with the saved account, else the
+   * user does. The model is not asked: it has nothing to type there, and only finds ways round in
+   * circles.
+   */
+  const passSignInPage = async (): Promise<void> => {
+    const onWall = () => driver.onSignInPage?.().catch(() => false) ?? Promise.resolve(false);
+    const url = await driver.currentUrl().catch(() => '');
+    if (signsInItself || !/^https?:/i.test(url) || !(await onWall())) return;
+    const host = hostOf(url);
+    if (declinedSignIn(told, host)) return;
+    heading ??= returnAddress(url);
+
+    const account = accounts?.find(url, goal);
+    const status = account && accounts?.status(account.id);
+    if (status !== 'refused' && options.askUser) {
+      // Leave the user in front of a login and a password rather than a QR code.
+      await driver.openSignInForm?.(account ? { login: account.username } : {}).catch(() => false);
+      let why =
+        account && status && status !== 'signed-in' ? `${describeSignIn(account, status)}. ` : '';
+      for (let i = 0; i < HAND_OVER_TRIES; i++) {
+        const answer = await options.askUser(
+          `${why}${host} asks you to sign in. Please sign in in the browser, then come back here.`,
+          { options: [DONE_BY_USER], handoff: true, decline: 'Go on without signing in' },
+        );
+        if (signal?.aborted) return;
+        if (answer === null) break;
+        if (!(await onWall())) {
+          byHand.add(host);
+          announce('Sign-in (done by the user)', true, `You signed in to ${host}`);
+          await resumeHeading();
+          return;
+        }
+        if (answer !== DONE_BY_USER) {
+          // Something else to do, in the user's words: the model reads it.
+          told.push(maskDeep({ question: signInQuestion(host), answer }, secrets));
+          return;
+        }
+        why = 'The page still shows the sign-in. ';
+      }
+    }
+    told.push({ question: signInQuestion(host), answer: NO_SIGN_IN });
+    announce('Sign-in', false, `Not signed in to ${host}`);
   };
 
   const finish = (status: RunStatus, result: string): RunResult => {
@@ -362,6 +459,8 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
         return;
       }
       const { chosen, missing } = chooseFiles(action.files, files);
+      // "One gif", and the model answers "*.gif".
+      if (!options.decide && goalWantsOneFile(goal)) chosen.splice(1);
       if (missing.length > 0) {
         refuse(
           `Not done: no file ${missing.map((m) => `"${m}"`).join(', ')}. ${describeFiles(files)}`,
@@ -398,26 +497,32 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
       // Resolved only now: the paths stay between the app and the browser.
       const paths = await Promise.all(chosen.map((f) => folder.path(f.name)));
       await driver.upload(paths, action.ref);
+      uploaded = true;
       const effect = await effectOf(before, pageText);
       const where = recordTarget(target, page.elements);
       record(
         {
           description,
           ok: true,
-          message: `Gave ${chosen.length} file${chosen.length === 1 ? '' : 's'} to the page → ${effect.text}`,
+          message: `Gave ${chosen.length === 1 ? `"${chosen[0]!.name}"` : `${chosen.length} files`} to the page → ${effect.text}`,
           effect: effect.kind,
         },
         {
           type: 'upload',
           folder: folder.name,
-          files: action.files,
+          files: options.decide || !goalWantsOneFile(goal) ? action.files : [chosen[0]!.name],
           ...(where ? { target: where } : {}),
           // Some sites show nothing at once: a replay must not take that for a failure.
           ...(effect.kind === 'page' ? { effect: 'page' as const } : {}),
         },
       );
     } catch (error) {
-      refuse(errorMessage(error));
+      const problem = errorMessage(error);
+      // Say which files there are: small models repeat the same pattern otherwise.
+      const names = /one file at a time/.test(problem)
+        ? ` ${describeFiles(await folder.list().catch(() => []))}. Name one of them in files.`
+        : '';
+      refuse(`${problem}${names}`);
     }
   };
 
@@ -433,10 +538,54 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
     told.push(maskDeep({ question: `Stuck: ${reason}`, answer }, secrets));
     // A fresh start from here, with as many actions again.
     refusedRepeats = 0;
+    repeats = 0;
     tries.clear();
+    choices.clear();
+    circlesFrom = history.length + 1;
     limit = step - offset + maxSteps;
     record({ description: 'Ask what to do', ok: true, message: `The user answered: ${answer}` });
     return true;
+  };
+
+  /**
+   * A site that refuses is not insisted on. If it asks for a short wait, wait that long and load
+   * the page once more; otherwise, or if it refuses again, return why the run has to end.
+   */
+  const heedRefusal = async (page: PageSnapshot): Promise<string | null> => {
+    const look = () => driver.refusal?.().catch(() => null) ?? Promise.resolve(null);
+    let refusal = await look();
+    if (!refusal || passed.has(refusal.id)) return null;
+    const host = hostOf(page.url);
+    const wait = refusal.retryAfterMs;
+    if (
+      refusal.status !== 403 &&
+      refusal.reloadable &&
+      wait !== undefined &&
+      wait <= MAX_SITE_WAIT_MS &&
+      !waitedFor.has(host)
+    ) {
+      waitedFor.add(host);
+      announce('Pause asked by the site', true, `${host} asks to wait ${duration(wait)}: waiting`);
+      await pause(Math.max(1000, wait), signal);
+      if (signal?.aborted) return null;
+      await driver.navigate(page.url);
+      refusal = await look();
+      if (!refusal) return null;
+    }
+    if (refusal.status === 403) {
+      // A full page with a 403 is one this visitor may not open, not a site that refuses them.
+      if (page.elements.size >= SMALL_PAGE) return null;
+      const reason = `${host} refused to show this page (error 403)`;
+      if (!(await askStuck(reason))) return reason;
+      passed.add(refusal.id);
+      return null;
+    }
+    const later = refusal.retryAfterMs
+      ? ` It asks to come back in ${duration(refusal.retryAfterMs)}.`
+      : ' Try again later.';
+    return refusal.status === 429
+      ? `${host} received too many requests and refuses more for now (error 429).${later}`
+      : `${host} is not available for now (error 503).${later}`;
   };
 
   try {
@@ -471,9 +620,14 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
         if (signal?.aborted) return finish('stopped', 'Stopped by the user');
       }
       if (accounts) {
-        await signInIfAsked(pageUrl, waitMs);
+        const justSignedIn = await signInIfAsked(pageUrl, waitMs);
         if (signal?.aborted) return finish('stopped', 'Stopped by the user');
+        if (justSignedIn) await resumeHeading();
       }
+      await passSignInPage();
+      // Whatever was in the way is dealt with: from here on, the run goes where it wants.
+      heading = undefined;
+      if (signal?.aborted) return finish('stopped', 'Stopped by the user');
 
       let seen = await driver.snapshot();
       // Proving that a person is there is for that person: hand the page over, and wait.
@@ -492,17 +646,26 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
         }
         if (answer === NOT_A_CHECK) notChecks.add(hostOf(seen.url));
         else announce('Human check', true, 'You completed the check of the site');
+        // Some sites leave the status of the check on the page that follows it.
+        const answered = await driver.refusal?.().catch(() => null);
+        if (answered) passed.add(answered.id);
         seen = await driver.snapshot();
       }
+      const waits = waitedFor.size;
+      const refused = await heedRefusal(seen);
+      if (signal?.aborted) return finish('stopped', 'Stopped by the user');
+      if (refused) return finish('refused', refused);
+      if (waitedFor.size > waits) seen = await driver.snapshot();
       let decided: Action | null | undefined;
       if (options.decide) {
-        let next = options.decide(seen, history.at(-1));
+        let next = await options.decide(seen, history.at(-1));
         while (next === 'wait') {
           await new Promise((resolve) => setTimeout(resolve, 400));
           if (signal?.aborted) return finish('stopped', 'Stopped by the user');
           seen = await driver.snapshot();
-          next = options.decide(seen, history.at(-1));
+          next = await options.decide(seen, history.at(-1));
         }
+        if (signal?.aborted) return finish('stopped', 'Stopped by the user');
         decided = next;
         if (decided === null) return finish('failed', 'The page is not as it was');
       }
@@ -514,7 +677,12 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
         url: maskSecrets(seen.url, secrets),
       };
       const account = accounts?.find(seen.url, goal);
-      if (repeats >= REPEAT_STOP || refusedRepeats >= REFUSED_REPEATS_STOP) {
+      const place = placeOf(seen.url);
+      if (
+        repeats >= REPEAT_STOP ||
+        refusedRepeats >= REFUSED_REPEATS_STOP ||
+        (!options.decide && goesInCircles(history.slice(circlesFrom)))
+      ) {
         const reason = 'The agent kept repeating the same action without progress';
         if (await askStuck(reason)) continue;
         if (signal?.aborted) return finish('stopped', 'Stopped by the user');
@@ -527,6 +695,15 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
 
       const fileFields =
         folders.length > 0 ? await driver.fileFields?.().catch(() => 0) : undefined;
+      if (!options.askUser) choices.close('ask_user', '*', 'nobody can answer');
+      const schema = {
+        name: 'decision',
+        schema: decisionJsonSchema({
+          gesture: Boolean(hands),
+          files: folders.length > 0,
+          ...choices.schema(seen.elements, place, provider.exactSchema ?? false),
+        }),
+      };
       const askModel = () =>
         chatJson<Decision>(
           provider,
@@ -541,11 +718,21 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
               told,
               note,
               gesture: Boolean(hands),
+              unavailable: choices.unavailable(place),
               folders: folders.map((f) => f.name),
               ...(fileFields ? { fileFields } : {}),
               ...(options.step ? { step: options.step } : {}),
               ...(accounts && account
-                ? { account: accountHint(account, accounts.status(account.id)) }
+                ? {
+                    account: accountHint(
+                      account,
+                      byHand.has(hostOf(seen.url))
+                        ? 'signed-in'
+                        : declinedSignIn(told, hostOf(seen.url))
+                          ? 'refused'
+                          : accounts.status(account.id),
+                    ),
+                  }
                 : {}),
               secrets: offered.map((secret) => ({
                 name: secret.name,
@@ -608,8 +795,37 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
         return finish('failed', gaveUp);
       }
 
+      // Servers that do not hold the model to the schema can still answer with a closed action.
+      const closed = decided ? undefined : choices.whyClosed(action.type, place);
+      if (closed) {
+        refusedRepeats += 1;
+        record({ description, ok: false, message: `Not done: ${closed}. Do something else.` });
+        continue;
+      }
+
       switch (action.type) {
         case 'done': {
+          // Nothing can be finished from a sign-in page the user chose not to pass.
+          const host = hostOf(seen.url);
+          if (
+            !decided &&
+            !signsInItself &&
+            declinedSignIn(told, host) &&
+            (await driver.onSignInPage?.().catch(() => false))
+          ) {
+            return finish('failed', `${host} asks to sign in before going further`);
+          }
+          if (!decided && !options.step && folders.length > 0 && !uploaded && goalUploads(goal)) {
+            if (askedToUpload) return finish('failed', 'No file was given to the site');
+            askedToUpload = true;
+            record({
+              description,
+              ok: false,
+              message:
+                'Not accepted: no file was given to the page yet. Open the page that takes files, then use upload.',
+            });
+            continue;
+          }
           const button = decided || askedToSend ? undefined : unsentForm(goal, history, seen);
           if (!button) return finish('done', action.result);
           askedToSend = true;
@@ -621,6 +837,19 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
           continue;
         }
         case 'ask_user': {
+          const before = told.find((t) => sameQuestion(t.question, action.question));
+          if (before) {
+            refusedRepeats += 1;
+            choices.close('ask_user', place, 'the user already answered: act on the answer');
+            record({
+              description,
+              ok: false,
+              message: `Not asked again: the user already answered "${before.answer}". Act on it.`,
+            });
+            continue;
+          }
+          // One question at a time: act on the answer before asking anything else.
+          choices.close('ask_user', place, 'the user already answered: act on the answer');
           const answer =
             (await options.askUser?.(
               action.question,
@@ -628,6 +857,8 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
             )) ?? null;
           if (answer !== null) {
             told.push(maskDeep({ question: action.question, answer }, secrets));
+          } else {
+            choices.close('ask_user', '*', 'the user does not answer');
           }
           record({
             description,
@@ -804,6 +1035,16 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
         toRun = { ...toRun, text: fill.text };
       }
 
+      if (corrected.action.type === 'click' && target && goalForbids(goal, target)) {
+        choices.drop(target, place);
+        record({
+          description,
+          ok: false,
+          message: `Not done: the goal says not to do this. Leave ${nameOf(target)} alone; if the rest is done, reply done.`,
+        });
+        continue;
+      }
+
       const gate = gateFor(corrected.action, {
         ...(target ? { target } : {}),
         ...(options.allowedDomains ? { allowedDomains: options.allowedDomains } : {}),
@@ -833,15 +1074,25 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
       await driver.highlight(null).catch(() => undefined);
       if (action.type === 'navigate') {
         const missing = await leaveMissingPage(action.url, before, outcome);
-        const ok = outcome.ok && !missing;
+        const landed = await driver.currentUrl().catch(() => '');
+        const sameplace = !missing && placeOf(landed) === place;
+        // Opening the page it is on again is no progress: next time, it has to use the page.
+        if (sameplace) {
+          choices.close('navigate', place, `${action.url} leads back to this same page`);
+        }
+        if (!missing && outcome.ok) {
+          const asked = normalizeUrl(action.url);
+          heading = isSignInAddress(asked) ? returnAddress(asked) : asked;
+        }
+        const ok = outcome.ok && !missing && !sameplace;
         record(
           {
             description,
             ok,
             message:
               missing ??
-              (snapshot.url === (await driver.currentUrl().catch(() => ''))
-                ? 'You were already on this page: it only loaded again'
+              (sameplace
+                ? 'This address leads back to this same page. Use what the page shows instead'
                 : outcome.message),
           },
           ok ? { type: 'navigate', url: action.url, effect: 'page' } : null,
@@ -853,6 +1104,18 @@ export async function runGoal(options: RunGoalOptions): Promise<RunResult> {
         outcome.ok && action.type !== 'scroll' && action.type !== 'wait'
           ? await effectOf(before, snapshot.text)
           : undefined;
+      if (action.type === 'scroll' && !outcome.ok) {
+        choices.close('scroll', place, `the page does not scroll further ${action.direction}`);
+      } else if (effect?.kind !== 'none' && outcome.ok) {
+        choices.reopen('scroll', 'ask_user');
+      }
+      if (target && toRun.type === 'click') {
+        choices.pressed(target, place, outcome.ok && effect?.kind !== 'none');
+        if (folders.length > 0 && /asks for files of this PC/.test(outcome.message)) {
+          choices.drop(target, place);
+          outcome.message = `This is the button that takes files, and a click cannot choose them. Use upload with ref ${target.ref} and the folder "${folders[0]!.name}"`;
+        }
+      }
       const how =
         toRun.type === 'click' && action.type !== 'click' ? `Clicked ${nameOf(target!)}` : '';
       const kind = effect ? { effect: effect.kind } : {};
@@ -898,6 +1161,38 @@ function unsentForm(
   if (KEEP_UNSENT.test(goal)) return undefined;
   return [...page.elements.values()].find((e) => e.role === 'button' && SEND_BUTTON.test(e.name))
     ?.name;
+}
+
+/** The same question, give or take its punctuation and case. */
+function sameQuestion(a: string, b: string): boolean {
+  const plain = (text: string) =>
+    text
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu)
+      ?.join(' ') ?? '';
+  return plain(a) === plain(b);
+}
+
+/** Wait, or less if the user stops the run. */
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const end = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', end);
+      resolve();
+    };
+    const timer = setTimeout(end, ms);
+    signal?.addEventListener('abort', end);
+  });
+}
+
+/** "45 s", "12 min" or "3 h". */
+function duration(ms: number): string {
+  const seconds = Math.max(1, Math.ceil(ms / 1000));
+  if (seconds < 120) return `${seconds} s`;
+  const minutes = Math.ceil(seconds / 60);
+  return minutes < 120 ? `${minutes} min` : `${Math.ceil(minutes / 60)} h`;
 }
 
 function hostOf(url: string): string {

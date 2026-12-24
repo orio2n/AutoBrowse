@@ -36,7 +36,10 @@ export async function executeAction(
         await driver.press(action.key);
         return { ok: true, message: `Pressed ${action.key}` };
       case 'scroll':
-        await driver.scroll(action.direction, action.ref);
+        if ((await driver.scroll(action.direction, action.ref)) === false) {
+          const end = action.direction === 'down' ? 'bottom' : 'top';
+          return { ok: false, message: `Nothing moved: this is already the ${end}` };
+        }
         return { ok: true, message: `Scrolled ${action.direction}` };
       case 'wait': {
         if (!action.text) {

@@ -50,6 +50,7 @@ const STATUS_TEXT: Record<WorkflowRunView['status'], string> = {
   stopped: 'stopped',
   'max-steps': 'ran out of steps',
   error: 'error',
+  refused: 'stopped, the site refused',
   skipped: 'stopped by a condition',
 };
 

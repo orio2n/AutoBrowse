@@ -8,7 +8,7 @@ import type { BrowserAction } from './actions';
  */
 
 const TOGGLE_ROLES = new Set(['checkbox', 'switch', 'radio', 'menuitemcheckbox', 'menuitemradio']);
-const PRESS_ROLES = new Set(['button', 'link', 'tab', 'menuitem', 'treeitem']);
+const PRESS_ROLES = new Set(['button', 'link', 'tab', 'menuitem', 'treeitem', 'clickable']);
 const ON = /^(true|yes|on|1|x|checked|tick(ed)?|enabled?|oui|vrai|coché|activé|sí|ja|sim|si)$/i;
 const OFF =
   /^(|false|no|off|0|unchecked|untick(ed)?|disabled?|none|non|faux|décoché|désactivé|nein|não)$/i;

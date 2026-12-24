@@ -363,9 +363,9 @@ export async function runLivePlan(options: PlanRunOptions): Promise<PlanRunResul
       actions += run.steps;
       tokens += run.tokens;
       if (run.status === 'stopped') return finish('stopped', run.message);
-      if (run.status === 'error') {
+      if (run.status === 'error' || run.status === 'refused') {
         setStatus(index, 'failed', run.message);
-        return finish('error', run.message);
+        return finish(run.status, run.message);
       }
       step.status = run.status === 'done' ? 'done' : 'failed';
       step.result = run.message;
