@@ -2,26 +2,21 @@ import { useEffect, useState } from 'react';
 import type { ConnectorView } from '../../shared/ipc';
 import { api } from './api';
 import { readable } from './errors';
+import { FolderPicker, FolderShape } from './FolderPicker';
 import { Group } from './Group';
 
 /** Connectors: what the agent may use besides web pages. Folders of this PC, for now. */
 export function ConnectorsView({ onUse }: { onUse: (goal: string) => void }) {
   const [connectors, setConnectors] = useState<ConnectorView[]>([]);
   const [error, setError] = useState('');
+  const [picking, setPicking] = useState(false);
 
   useEffect(() => {
     void api.connectors().then(setConnectors);
     return api.onConnectorsChanged(setConnectors);
   }, []);
 
-  const add = async () => {
-    setError('');
-    try {
-      await api.addFolder();
-    } catch (e) {
-      setError(readable(e));
-    }
-  };
+  if (picking) return <FolderPicker onDone={() => setPicking(false)} />;
 
   return (
     <div className="page wide">
@@ -50,7 +45,14 @@ export function ConnectorsView({ onUse }: { onUse: (goal: string) => void }) {
 
       <Group title="Add a connector">
         <div className="service-grid">
-          <button type="button" className="service" onClick={() => void add()}>
+          <button
+            type="button"
+            className="service"
+            onClick={() => {
+              setError('');
+              setPicking(true);
+            }}
+          >
             <FolderIcon />
             Folder on this PC
           </button>
@@ -145,9 +147,7 @@ function FolderCard({
 function FolderIcon() {
   return (
     <span className="avatar folder" aria-hidden>
-      <svg viewBox="0 0 24 24">
-        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-      </svg>
+      <FolderShape />
     </span>
   );
 }

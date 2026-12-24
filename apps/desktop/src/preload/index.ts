@@ -84,7 +84,9 @@ const api: AutoBrowseApi = {
   onAutomationsChanged: (listener) => subscribe<AutomationView[]>(IPC.automationsChanged, listener),
 
   connectors: () => ipcRenderer.invoke(IPC.connectorsList),
-  addFolder: () => ipcRenderer.invoke(IPC.connectorsAddFolder),
+  addFolder: (path) => ipcRenderer.invoke(IPC.connectorsAddFolder, path),
+  browseFolder: (path) => ipcRenderer.invoke(IPC.connectorsBrowse, path),
+  fileThumbnail: (path) => ipcRenderer.invoke(IPC.connectorsThumbnail, path),
   updateConnector: (id, patch) => ipcRenderer.invoke(IPC.connectorsUpdate, id, patch),
   deleteConnector: (id) => ipcRenderer.invoke(IPC.connectorsDelete, id),
   onConnectorsChanged: (listener) => subscribe<ConnectorView[]>(IPC.connectorsChanged, listener),

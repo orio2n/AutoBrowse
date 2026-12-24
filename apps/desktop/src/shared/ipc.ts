@@ -74,6 +74,8 @@ export const IPC = {
   accountsChanged: 'accounts:changed',
   connectorsList: 'connectors:list',
   connectorsAddFolder: 'connectors:add-folder',
+  connectorsBrowse: 'connectors:browse',
+  connectorsThumbnail: 'connectors:thumbnail',
   connectorsUpdate: 'connectors:update',
   connectorsDelete: 'connectors:delete',
   connectorsChanged: 'connectors:changed',
@@ -97,6 +99,28 @@ export interface ConnectorView {
   available: boolean;
   files: number;
   images: number;
+}
+
+export interface FolderPlace {
+  name: string;
+  path: string;
+}
+
+/** A folder as the folder picker shows it. */
+export interface FolderListing extends FolderPlace {
+  /** From the drive to this folder. */
+  crumbs: FolderPlace[];
+  /** Pictures, Documents… and the drives. */
+  places: FolderPlace[];
+  /** `items`: how many things it holds; missing when it cannot be opened. */
+  folders: (FolderPlace & { items?: number })[];
+  /** `picture`: it may have a small picture. */
+  files: (FolderPlace & { picture: boolean })[];
+  /** How many there are, when too many to list. */
+  folderCount: number;
+  fileCount: number;
+  /** Why this folder cannot be given to the agent. */
+  refused?: string;
 }
 
 export interface BrowserState {
@@ -661,8 +685,15 @@ export interface AutoBrowseApi {
   onAutomationsChanged(listener: (automations: AutomationView[]) => void): () => void;
 
   connectors(): Promise<ConnectorView[]>;
-  /** Let the user pick a folder; rejects with a readable error. */
-  addFolder(): Promise<void>;
+  /**
+   * Add this folder, or the one the user picks in the system's dialog. False if they cancel it;
+   * rejects with a readable error.
+   */
+  addFolder(path?: string): Promise<boolean>;
+  /** What a folder of this PC holds, for the user to choose one. Without a path: where to start. */
+  browseFolder(path?: string): Promise<FolderListing>;
+  /** A small picture of a file, as a data URL, or null. */
+  fileThumbnail(path: string): Promise<string | null>;
   updateConnector(id: string, patch: { name?: string; enabled?: boolean }): Promise<void>;
   deleteConnector(id: string): Promise<void>;
   onConnectorsChanged(listener: (connectors: ConnectorView[]) => void): () => void;

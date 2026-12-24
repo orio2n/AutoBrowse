@@ -26,7 +26,7 @@ const MAX_DEPTH = 3;
 const MAX_TEXT_BYTES = 200 * 1024;
 const TEXT_FILE = /\.(txt|md|csv|tsv|json|ya?ml|xml|html?|srt|log)$/i;
 /** Never offered: hidden files, system leftovers, keys and password databases. */
-const LEFT_OUT = /^\.|^(desktop\.ini|thumbs\.db)$|\.(pem|key|pfx|p12|kdbx|ppk)$/i;
+export const LEFT_OUT = /^\.|^(desktop\.ini|thumbs\.db)$|\.(pem|key|pfx|p12|kdbx|ppk)$/i;
 
 const inside = (parent: string, child: string) => {
   const path = relative(parent, child);
@@ -121,18 +121,25 @@ export class ConnectorStore {
     );
   }
 
+  /** Why a folder cannot be given to the agent, or null when it can. */
+  refusal(picked: string): string | null {
+    const path = resolve(picked);
+    if (dirname(path) === path || inside(path, homedir())) {
+      return 'This gives access to too much. Choose a smaller folder, for one use.';
+    }
+    if (inside(path, this.privateDir) || inside(this.privateDir, path)) {
+      return 'This folder holds the data of AutoBrowse itself. Choose another one.';
+    }
+    return this.items.some((c) => resolve(c.path) === path)
+      ? 'This folder is already connected.'
+      : null;
+  }
+
   addFolder(picked: string): void {
     const path = resolve(picked);
     if (!existsSync(path) || !statSync(path).isDirectory()) throw new Error('Choose a folder');
-    if (dirname(path) === path || inside(path, homedir())) {
-      throw new Error('This gives access to too much. Choose a smaller folder, for one use.');
-    }
-    if (inside(path, this.privateDir) || inside(this.privateDir, path)) {
-      throw new Error('This folder holds the data of AutoBrowse itself. Choose another one.');
-    }
-    if (this.items.some((c) => resolve(c.path) === path)) {
-      throw new Error('This folder is already there');
-    }
+    const refused = this.refusal(path);
+    if (refused) throw new Error(refused);
     this.items.push({
       id: randomUUID(),
       kind: 'folder',

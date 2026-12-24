@@ -40,6 +40,7 @@ import { dataDir } from './paths';
 import type { PreferencesStore } from './preferences';
 import { scheduleProblem } from './schedule';
 import type { SecretVault } from './secrets';
+import { browseFolder, fileThumbnail } from './folder-picker';
 import { exportResults, parseTable, readTable, summarizeTable, type TableStore } from './table';
 import type { WorkflowEngine } from './workflows';
 import {
@@ -99,6 +100,8 @@ const HANDLED_CHANNELS = [
   IPC.accountsSignIn,
   IPC.connectorsList,
   IPC.connectorsAddFolder,
+  IPC.connectorsBrowse,
+  IPC.connectorsThumbnail,
   IPC.connectorsUpdate,
   IPC.connectorsDelete,
 ];
@@ -338,14 +341,28 @@ export function registerIpc(ui: WebContents, services: Services): void {
   );
   ipcMain.handle(IPC.connectorsList, (event) => (fromUi(event) ? connectors.list() : []));
   // The user picks the folder in the system's own dialog: the UI never sends a path.
-  ipcMain.handle(IPC.connectorsAddFolder, async (event) => {
-    if (!fromUi(event)) return;
+  ipcMain.handle(IPC.connectorsAddFolder, async (event, path: unknown) => {
+    if (!fromUi(event)) return false;
+    if (typeof path === 'string') {
+      connectors.addFolder(path);
+      return true;
+    }
     const { filePaths, canceled } = await dialog.showOpenDialog({
       title: 'Choose a folder the agent may use',
       properties: ['openDirectory'],
     });
-    if (!canceled && filePaths[0]) connectors.addFolder(filePaths[0]);
+    if (canceled || !filePaths[0]) return false;
+    connectors.addFolder(filePaths[0]);
+    return true;
   });
+  ipcMain.handle(IPC.connectorsBrowse, (event, path: unknown) =>
+    fromUi(event)
+      ? browseFolder(typeof path === 'string' ? path : undefined, (p) => connectors.refusal(p))
+      : undefined,
+  );
+  ipcMain.handle(IPC.connectorsThumbnail, (event, path: unknown) =>
+    fromUi(event) && typeof path === 'string' ? fileThumbnail(path) : null,
+  );
   ipcMain.handle(IPC.connectorsUpdate, (event, id: unknown, patch: unknown) => {
     if (!fromUi(event) || typeof id !== 'string' || !patch || typeof patch !== 'object') return;
     const { name, enabled } = patch as { name?: unknown; enabled?: unknown };
