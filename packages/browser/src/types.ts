@@ -41,6 +41,17 @@ export interface TypeOptions {
  * Everything the agent needs from a browser. Implemented over the Chrome DevTools Protocol for the
  * embedded Electron view and for an external Chrome (ADR-002), and by fakes in tests.
  */
+/** A site that does not serve a page: forbidden (403), too many requests (429), unavailable (503). */
+export interface SiteRefusal {
+  /** Identifies the answer: loading the page again gives another one. */
+  id: string;
+  status: 403 | 429 | 503;
+  /** How long the site asks to wait before coming back, if it says so. */
+  retryAfterMs?: number;
+  /** Loading it again sends nothing twice: it was not the answer to a form. */
+  reloadable: boolean;
+}
+
 export interface BrowserDriver {
   navigate(url: string): Promise<void>;
   snapshot(): Promise<PageSnapshot>;
@@ -49,7 +60,8 @@ export interface BrowserDriver {
   type(ref: number, text: string, options?: TypeOptions): Promise<void>;
   select(ref: number, value: string): Promise<void>;
   press(key: KeyName): Promise<void>;
-  scroll(direction: ScrollDirection, ref?: number): Promise<void>;
+  /** Resolves false when nothing moved: the end was reached. */
+  scroll(direction: ScrollDirection, ref?: number): Promise<boolean | void>;
   /** Resolve true once `text` appears in the page, false after `timeoutMs`. */
   waitForText(text: string, timeoutMs: number): Promise<boolean>;
   /** Outline an element so the user sees what the agent is about to act on; `null` clears it. */
@@ -68,13 +80,25 @@ export interface BrowserDriver {
   fileFields?(): Promise<number>;
   /** HTTP status the current page was served with; undefined when it is not known. */
   pageStatus?(): Promise<number | undefined>;
+  /** Set when the site answered the current page with a refusal instead of serving it. */
+  refusal?(): Promise<SiteRefusal | null>;
   /**
    * Close a cookie banner with its most privacy-preserving button, waiting up to `waitMs` for one
    * to appear. Optional: drivers that cannot look into the page leave banners to the model.
    */
   refuseCookies?(options?: { waitMs?: number }): Promise<CookieRefusal | null>;
-  /** Whether the page shows a sign-in form, waiting up to `waitMs` for one to appear. */
-  hasSignInForm?(options?: { waitMs?: number }): Promise<boolean>;
+  /**
+   * Whether the page shows a sign-in form, waiting up to `waitMs` for one to appear. With
+   * `login`, only a form that takes it: a form for phone numbers does not take an email.
+   */
+  hasSignInForm?(options?: { waitMs?: number; login?: string }): Promise<boolean>;
+  /** Whether the page itself is a sign-in page, rather than a page with a "Log in" link. */
+  onSignInPage?(): Promise<boolean>;
+  /**
+   * On a sign-in page that first asks how to sign in ("Use email or username"), go to the form
+   * that takes a login and a password. False when there is none.
+   */
+  openSignInForm?(options?: { login?: string }): Promise<boolean>;
   /**
    * Fill in and send the page's sign-in form. The credentials are typed only on their site, over
    * https (or on this machine). Null when the page shows no sign-in form.

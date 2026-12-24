@@ -117,6 +117,18 @@ export interface BuildSnapshotOptions {
    * leaves out lines above and below it, instead of always keeping the top of the page.
    */
   layout?: PageLayout;
+  /** What the accessibility tree does not say about the page. */
+  extras?: PageExtras;
+}
+
+/** Learned from the page's DOM and styles, by backend DOM node id. */
+export interface PageExtras {
+  /** Elements made clickable by the site without saying so: a styled <div>, a label. */
+  clickable: ReadonlySet<number>;
+  /** What to call a control that has no accessible name: its title, its placeholder, its id. */
+  hints: ReadonlyMap<number, string>;
+  /** Text fields too small for a person to use: decoys for password managers. */
+  decoys: ReadonlySet<number>;
 }
 
 export interface PageLayout {
@@ -182,6 +194,29 @@ function imageInside(
   return undefined;
 }
 
+/** Text of a node and its descendants, up to `max` characters. */
+function textInside(node: AXNode, byId: Map<string, AXNode>, max: number): string {
+  const parts: string[] = [];
+  let length = 0;
+  const walk = (current: AXNode): void => {
+    if (length > max) return;
+    const role = stringValue(current.role);
+    if (SKIPPED_ROLES.has(role)) return;
+    const text =
+      TEXT_ROLES.has(role) || role === 'image' || role === 'img' ? stringValue(current.name) : '';
+    if (text && parts.at(-1) !== text) {
+      parts.push(text);
+      length += text.length + 1;
+    }
+    for (const id of current.childIds ?? []) {
+      const child = byId.get(id);
+      if (child) walk(child);
+    }
+  };
+  walk(node);
+  return parts.join(' ');
+}
+
 export function buildSnapshot(nodes: AXNode[], options: BuildSnapshotOptions = {}): BuiltSnapshot {
   const maxChars = options.maxChars ?? 12_000;
   const maxName = options.maxNameLength ?? 120;
@@ -234,9 +269,42 @@ export function buildSnapshot(nodes: AXNode[], options: BuildSnapshotOptions = {
     region = outer;
   };
 
+  const extras = options.extras;
+  const isControl = (node: AXNode): boolean =>
+    node.backendDOMNodeId !== undefined &&
+    ((!node.ignored && INTERACTIVE_ROLES.has(stringValue(node.role))) ||
+      Boolean(extras?.clickable.has(node.backendDOMNodeId)));
+  const holdsControl = (node: AXNode): boolean =>
+    (node.childIds ?? []).some((id) => {
+      const child = byId.get(id);
+      return child !== undefined && (isControl(child) || holdsControl(child));
+    });
+
   const visitNode = (node: AXNode, depth: number, suppressText: boolean): void => {
     const children = (node.childIds ?? []).map((id) => byId.get(id));
     const role = stringValue(node.role);
+    const domId = node.backendDOMNodeId;
+
+    if (domId !== undefined && extras?.decoys.has(domId)) return;
+
+    // Something the site made clickable without a role: give it a ref, or the model cannot use it.
+    // A box that holds other controls is only their container.
+    if (
+      domId !== undefined &&
+      extras?.clickable.has(domId) &&
+      !INTERACTIVE_ROLES.has(role) &&
+      !TEXT_ROLES.has(role) &&
+      !holdsControl(node)
+    ) {
+      const label = textInside(node, byId, maxName * 2) || extras.hints.get(domId) || '';
+      if (label && label.length <= maxName * 2) {
+        const ref = nextRef++;
+        elements.set(ref, { ref, role: 'clickable', name: label, backendNodeId: domId });
+        emit(depth, `[${ref}] clickable ${quote(label, maxName)}`);
+        lastText = label;
+        return;
+      }
+    }
 
     if (node.ignored || SKIPPED_ROLES.has(role)) {
       if (!SKIPPED_ROLES.has(role)) for (const child of children) visit(child, depth, suppressText);
@@ -278,8 +346,9 @@ export function buildSnapshot(nodes: AXNode[], options: BuildSnapshotOptions = {
           : '';
       // Say when a link or button is a picture: goals often say "click the image".
       const image = LEAF_INTERACTIVE_ROLES.has(role) ? imageInside(node, byId) : undefined;
-      const label = name || image?.name || '';
-      const imagePart = image ? ' (image)' : '';
+      const hint = name || image?.name ? undefined : extras?.hints.get(node.backendDOMNodeId);
+      const label = name || image?.name || hint || '';
+      const imagePart = `${image ? ' (image)' : ''}${hint ? ' (no label)' : ''}`;
       if (!name && label) element.name = label;
       emit(
         depth,

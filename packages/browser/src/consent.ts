@@ -27,7 +27,7 @@ const REJECT_PATTERNS = [
   /^(continue|proceed) without (accepting|agreeing|consent(ing)?)$/,
   /^i (do not|don't) (accept|agree)$/,
   // French
-  /^(tout )?(refuser|rejeter)( tout| tous les cookies| les cookies( optionnels| facultatifs| non essentiels| non nécessaires)?| et fermer)?$/,
+  /^(tout )?(refuser|rejeter|décliner)( tout| tous les cookies| les cookies( optionnels| facultatifs| non essentiels| non nécessaires)?| et fermer)?$/,
   /^je refuse$/,
   /^continuer sans accepter$/,
   /^(autoriser |accepter )?(uniquement|seulement) (les )?(cookies )?(strictement )?(nécessaires|essentiels|indispensables)$/,
@@ -107,14 +107,37 @@ export function isConsentText(text: string): boolean {
 const source = (patterns: RegExp[]) => patterns.map((p) => p.source).join('|');
 
 /**
+ * For page scripts: defines `inConsentPrompt(el)`, whether an element is part of a consent prompt.
+ */
+export const IN_CONSENT_PROMPT = `
+  const CONSENT_TEXT = new RegExp(${JSON.stringify(CONSENT_TEXT.source)}, 'i');
+  const CONSENT_NAME = new RegExp(${JSON.stringify(CONSENT_NAME.source)}, 'i');
+  const parentOf = (el) => el.parentElement || (el.getRootNode() instanceof ShadowRoot ? el.getRootNode().host : null);
+  // A whole page or frame made for consent: consent.google.com, a platform's banner frame.
+  const consentDocument =
+    /^consent\\./.test(location.hostname) ||
+    (window !== window.top && CONSENT_TEXT.test((document.body?.innerText || '').slice(0, 30000)));
+  const inConsentPrompt = (el) => {
+    if (consentDocument) return true;
+    for (let node = parentOf(el), depth = 0; node && node !== document.body && depth < 25; node = parentOf(node), depth++) {
+      const name = (node.id || '') + ' ' + (node.getAttribute('class') || '');
+      const style = getComputedStyle(node);
+      const container =
+        node.matches('[role=dialog],[role=alertdialog],[aria-modal=true],dialog') ||
+        style.position === 'fixed' || style.position === 'sticky' || CONSENT_NAME.test(name);
+      if (container && CONSENT_TEXT.test((node.innerText || '').slice(0, 30000))) return true;
+    }
+    return false;
+  };
+`;
+
+/**
  * Runs in the page: finds a refuse button of a consent prompt, clicks it and returns what it did,
  * or null. Kept as a string, like the other page scripts, so bundlers cannot rewrite it.
  */
 export const REFUSE_COOKIES_SCRIPT = `(() => {
   const REJECT = new RegExp(${JSON.stringify(source(REJECT_PATTERNS))}, 'u');
-  const CONSENT_TEXT = new RegExp(${JSON.stringify(CONSENT_TEXT.source)}, 'i');
-  const CONSENT_NAME = new RegExp(${JSON.stringify(CONSENT_NAME.source)}, 'i');
-  const KNOWN = ${JSON.stringify(KNOWN_REJECT_SELECTORS)};
+${IN_CONSENT_PROMPT}  const KNOWN = ${JSON.stringify(KNOWN_REJECT_SELECTORS)};
   const normalize = (s) => s.replace(/\\s+/g, ' ').replace(/[\\u2018\\u2019]/g, "'")
     .replace(/^[^\\p{L}]+|[^\\p{L}]+$/gu, '').toLowerCase();
   const clean = (s) => (s || '').replace(/\\s+/g, ' ').trim();
@@ -143,23 +166,6 @@ export const REFUSE_COOKIES_SCRIPT = `(() => {
     if (el.tagName !== 'A' || el.getAttribute('role') === 'button') return false;
     const href = (el.getAttribute('href') || '').trim();
     return href !== '' && !href.startsWith('#') && !href.toLowerCase().startsWith('javascript:');
-  };
-  const parentOf = (el) => el.parentElement || (el.getRootNode() instanceof ShadowRoot ? el.getRootNode().host : null);
-  // A whole page or frame made for consent: consent.google.com, a platform's banner frame.
-  const consentDocument =
-    /^consent\\./.test(location.hostname) ||
-    (window !== window.top && CONSENT_TEXT.test((document.body?.innerText || '').slice(0, 30000)));
-  const inConsentPrompt = (el) => {
-    if (consentDocument) return true;
-    for (let node = parentOf(el), depth = 0; node && node !== document.body && depth < 25; node = parentOf(node), depth++) {
-      const name = (node.id || '') + ' ' + (node.getAttribute('class') || '');
-      const style = getComputedStyle(node);
-      const container =
-        node.matches('[role=dialog],[role=alertdialog],[aria-modal=true],dialog') ||
-        style.position === 'fixed' || style.position === 'sticky' || CONSENT_NAME.test(name);
-      if (container && CONSENT_TEXT.test((node.innerText || '').slice(0, 30000))) return true;
-    }
-    return false;
   };
   const roots = [document];
   for (let i = 0; i < roots.length; i++) {

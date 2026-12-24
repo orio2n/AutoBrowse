@@ -3,13 +3,16 @@ import { KEY_DEFINITIONS, type KeyName } from './keys';
 import {
   FIND_SIGN_IN_SCRIPT,
   focusFieldScript,
+  formTakes,
   SIGN_IN_CHALLENGE_SCRIPT,
+  signInPageScript,
   SUBMIT_SIGN_IN_SCRIPT,
   type SignInCredentials,
   type SignInForm,
   type SignInResult,
 } from './sign-in';
-import { buildSnapshot, type AXNode, type BuildSnapshotOptions, type PageLayout } from './snapshot';
+import { readPageDom, PAGE_DOM_STYLES, type DomSnapshot, type PageDom } from './page-dom';
+import { buildSnapshot, type AXNode, type BuildSnapshotOptions } from './snapshot';
 import type {
   BrowserDriver,
   CdpTransport,
@@ -18,6 +21,7 @@ import type {
   PointerSurface,
   PointTarget,
   ScrollDirection,
+  SiteRefusal,
   SnapshotElement,
   TypeOptions,
   ViewRect,
@@ -38,7 +42,38 @@ interface EvaluateResult<T> {
   exceptionDetails?: { text: string; exception?: { description?: string } };
 }
 
+interface NetworkRequest {
+  requestId: string;
+  type?: string;
+  frameId?: string;
+  request: { method: string };
+}
+
+interface NetworkResponse {
+  requestId: string;
+  type?: string;
+  frameId?: string;
+  response: { status: number; headers: Record<string, string> };
+}
+
+/** What a site answered to the last request for a page. */
+interface SiteAnswer {
+  id: string;
+  status: number;
+  method: string;
+  retryAfter?: string;
+}
+
+interface FrameTree {
+  frame: { id: string };
+  childFrames?: FrameTree[];
+}
+
 const SETTLE_MS = 150;
+/** Frames read with a page; past that, they are mostly ads. */
+const MAX_FRAMES = 8;
+
+const stringOf = (value: { value?: unknown } | undefined) => String(value?.value ?? '');
 
 /** Chromium scrolls about 100 px per wheel notch of 3 lines. */
 const WHEEL_LINE_PX = 40;
@@ -162,6 +197,9 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
   private lastPress: { at: number; x: number; y: number; count: number } | null = null;
   /** Default script context of each frame of this page, to look for cookie banners in frames. */
   private frameContexts = new Map<string, number>();
+  /** Method of the last page request, and what the site answered to it. */
+  private pageRequest: { id: string; method: string } | undefined;
+  private pageAnswer: SiteAnswer | undefined;
 
   constructor(
     private readonly cdp: CdpTransport,
@@ -194,7 +232,29 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
       }
     });
     this.cdp.on('Runtime.executionContextsCleared', () => this.frameContexts.clear());
+    this.cdp.on('Network.requestWillBeSent', (params) => {
+      const { requestId, type, frameId, request } = params as NetworkRequest;
+      if (type === 'Document' && frameId === this.mainFrameId) {
+        this.pageRequest = { id: requestId, method: request.method };
+      }
+    });
+    this.cdp.on('Network.responseReceived', (params) => {
+      const { requestId, type, frameId, response } = params as NetworkResponse;
+      if (type !== 'Document' || frameId !== this.mainFrameId) return;
+      const retryAfter = Object.entries(response.headers).find(
+        ([name]) => name.toLowerCase() === 'retry-after',
+      )?.[1];
+      const known = this.pageRequest?.id === requestId ? this.pageRequest : undefined;
+      this.pageAnswer = {
+        id: requestId,
+        status: response.status,
+        method: known?.method ?? '',
+        ...(retryAfter ? { retryAfter } : {}),
+      };
+    });
     await this.cdp.send('Page.enable');
+    // Only statuses and headers are read: do not let it keep the content of pages.
+    await this.cdp.send('Network.enable', { maxTotalBufferSize: 1_000_000 });
     await this.cdp.send('DOM.enable');
     await this.cdp.send('Runtime.enable');
     await this.cdp.send('Overlay.enable');
@@ -217,16 +277,20 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
     }
     if (!result.loaderId) this.markLoaded(); // same-document navigation: no load event follows
     await this.waitForLoad();
+    await this.waitUntilDrawn(4000);
   }
 
   async snapshot(): Promise<PageSnapshot> {
     await this.init();
-    const { nodes } = await this.cdp.send<{ nodes: AXNode[] }>('Accessibility.getFullAXTree');
-    let built = buildSnapshot(nodes, this.options.snapshot);
+    const { nodes, dom, options } = await this.readPage();
+    let built = buildSnapshot(nodes, options);
     // Too long for one snapshot: keep what is on screen rather than the top of the page.
-    if (built.omittedLines > 0) {
-      const layout = await this.pageLayout().catch(() => undefined);
-      if (layout) built = buildSnapshot(nodes, { ...this.options.snapshot, layout });
+    if (built.omittedLines > 0 && dom) {
+      const view = await this.evaluate<{ y: number; h: number }>(
+        '({ y: scrollY, h: innerHeight })',
+      );
+      const layout = { boxes: dom.boxes, viewportTop: view.y, viewportBottom: view.y + view.h };
+      built = buildSnapshot(nodes, { ...options, layout });
     }
     this.elements = built.elements;
     const { url, title } = await this.evaluate<{ url: string; title: string }>(
@@ -248,6 +312,12 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
 
   element(ref: number): SnapshotElement | undefined {
     return this.elements.get(ref);
+  }
+
+  /** The controls of the page as a snapshot names them. The refs of the last snapshot stay valid. */
+  async controls(): Promise<SnapshotElement[]> {
+    const { nodes, options } = await this.readPage();
+    return [...buildSnapshot(nodes, options).elements.values()];
   }
 
   async click(ref: number, options: { refuseFilePicker?: boolean } = {}): Promise<void> {
@@ -334,28 +404,47 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
     await this.settle();
   }
 
-  async scroll(direction: ScrollDirection, ref?: number): Promise<void> {
+  async scroll(direction: ScrollDirection, ref?: number): Promise<boolean> {
     const sign = direction === 'down' ? 1 : -1;
+    // Many web apps scroll a panel rather than the page: without a ref, use the largest one.
+    const scrollPage = `(() => {
+      const step = (el, height) => {
+        const before = el.scrollTop;
+        el.scrollBy({ top: ${sign} * Math.round(height * 0.8), behavior: 'instant' });
+        return Math.abs(el.scrollTop - before) > 1;
+      };
+      const page = document.scrollingElement || document.documentElement;
+      if (step(page, innerHeight)) return true;
+      const area = (el) => el.clientWidth * el.clientHeight;
+      const panels = [...document.querySelectorAll('body *')]
+        .filter((el) => el.scrollHeight > el.clientHeight + 4 && area(el) > innerWidth * innerHeight * 0.2 &&
+          /(auto|scroll)/.test(getComputedStyle(el).overflowY))
+        .sort((a, b) => area(b) - area(a));
+      return panels.some((el) => step(el, el.clientHeight));
+    })()`;
+    let moved: boolean;
     if (ref === undefined) {
-      await this.evaluate(`window.scrollBy(0, ${sign} * Math.round(innerHeight * 0.8))`);
+      moved = await this.evaluate<boolean>(scrollPage);
     } else {
-      await this.callOn(
+      moved = await this.callOn<boolean>(
         this.requireElement(ref),
         // Small models name any element of the page: only a box that scrolls is scrolled itself.
         `function () {
           let box = this;
           while (box && box !== document.body && box !== document.documentElement) {
             if (box.scrollHeight > box.clientHeight + 4 && /(auto|scroll)/.test(getComputedStyle(box).overflowY)) {
-              box.scrollBy(0, ${sign} * Math.round(box.clientHeight * 0.8));
-              return;
+              const before = box.scrollTop;
+              box.scrollBy({ top: ${sign} * Math.round(box.clientHeight * 0.8), behavior: 'instant' });
+              if (Math.abs(box.scrollTop - before) > 1) return true;
             }
             box = box.parentElement;
           }
-          window.scrollBy(0, ${sign} * Math.round(innerHeight * 0.8));
+          return ${scrollPage};
         }`,
       );
     }
     await sleep(SETTLE_MS);
+    return moved;
   }
 
   async waitForText(text: string, timeoutMs: number): Promise<boolean> {
@@ -422,12 +511,23 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
       'objectId' in field
         ? { object: field }
         : await this.cdp.send<{ object: RemoteObject }>('DOM.resolveNode', field);
-    const { result } = await this.cdp.send<EvaluateResult<boolean>>('Runtime.callFunctionOn', {
-      objectId: object.objectId,
-      functionDeclaration: 'function () { return this.multiple; }',
-      returnByValue: true,
-    });
-    if (paths.length > 1 && !result.value) {
+    const { result } = await this.cdp.send<EvaluateResult<{ multiple: boolean; accept: string }>>(
+      'Runtime.callFunctionOn',
+      {
+        objectId: object.objectId,
+        functionDeclaration:
+          'function () { return { multiple: this.multiple, accept: this.accept }; }',
+        returnByValue: true,
+      },
+    );
+    const { multiple = false, accept = '' } = result.value ?? {};
+    // A person's file picker would not even show these files.
+    const unfit = paths.filter((path) => !acceptsFile(accept, path));
+    if (unfit.length > 0) {
+      const names = unfit.map((path) => path.replace(/^.*[\\/]/, '')).slice(0, 5);
+      throw new Error(`Not done: this field only takes ${accept}, not ${names.join(', ')}.`);
+    }
+    if (paths.length > 1 && !multiple) {
       throw new Error('Not done: this field takes one file at a time. Upload them one by one.');
     }
     await this.cdp.send('DOM.setFileInputFiles', { files: [...paths], ...field });
@@ -471,6 +571,21 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
     return status || undefined;
   }
 
+  async refusal(): Promise<SiteRefusal | null> {
+    const answer = this.pageAnswer;
+    const status = answer?.status;
+    if (!answer || (status !== 403 && status !== 429 && status !== 503)) return null;
+    // The answer may not be the page shown: a download, or a page left with "back".
+    if ((await this.pageStatus()) !== status) return null;
+    const retryAfterMs = answer.retryAfter ? retryDelay(answer.retryAfter) : undefined;
+    return {
+      id: answer.id,
+      status,
+      reloadable: answer.method === 'GET',
+      ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+    };
+  }
+
   async currentUrl(): Promise<string> {
     return this.evaluate<string>('location.href');
   }
@@ -509,10 +624,32 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
     }
   }
 
-  async hasSignInForm(options: { waitMs?: number } = {}): Promise<boolean> {
+  async hasSignInForm(options: { waitMs?: number; login?: string } = {}): Promise<boolean> {
     await this.init();
     // A lone password field may confirm something sensitive rather than sign in.
-    return (await this.findSignInForm(options.waitMs ?? 0, (form) => form.username)) !== null;
+    const wanted = (form: SignInForm) => form.username && formTakes(form, options.login);
+    return (await this.findSignInForm(options.waitMs ?? 0, wanted)) !== null;
+  }
+
+  async onSignInPage(): Promise<boolean> {
+    await this.init();
+    return (await this.evaluate<object | null>(signInPageScript(false)).catch(() => null)) !== null;
+  }
+
+  async openSignInForm(options: { login?: string } = {}): Promise<boolean> {
+    await this.init();
+    const tried: string[] = [];
+    // "Use phone, email or username", then "Log in with email": two choices at most, usually.
+    for (let hop = 0; hop < 4; hop++) {
+      if (await this.hasSignInForm({ ...options, waitMs: hop === 0 ? 0 : 2500 })) return true;
+      const page = await this.evaluate<{ pressed: string | null } | null>(
+        signInPageScript(true, tried),
+      ).catch(() => null);
+      if (!page?.pressed) return false;
+      tried.push(page.pressed);
+      await this.settle();
+    }
+    return false;
   }
 
   /**
@@ -523,7 +660,7 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
     await this.init();
     const { site, username, password } = credentials;
     let form = await this.findSignInForm(0);
-    if (!form?.username) return null;
+    if (!form?.username || !formTakes(form, username)) return null;
 
     if (form.step === 'username') {
       if (!(await this.fillField('username', username, site))) return { status: 'incomplete' };
@@ -537,7 +674,7 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
       return { status: 'incomplete' };
     }
     if (!(await this.fillField('password', password, site))) return { status: 'incomplete' };
-    await this.submitSignIn();
+    const sent = await this.submitSignIn();
 
     // Signed in once the form stays away: a page that reloads with an error shows it again.
     const deadline = Date.now() + 12_000;
@@ -550,7 +687,8 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
       if (away >= 3) break;
     }
     if (await this.signInChallenge()) return { status: 'needs-user' };
-    return { status: away >= 3 ? 'signed-in' : 'rejected' };
+    // A button that never became usable sent nothing: the site did not refuse the password.
+    return { status: away >= 3 ? 'signed-in' : sent ? 'rejected' : 'incomplete' };
   }
 
   // ── pixel-level access, for the Dexter mouse model ──────────────────────
@@ -648,27 +786,71 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
 
   // ── internals ────────────────────────────────────────────────────────────
 
-  /** Where every laid-out node of the main document is, and which part of it is on screen. */
-  private async pageLayout(): Promise<PageLayout | undefined> {
-    const { documents } = await this.cdp.send<{
-      documents: {
-        nodes: { backendNodeId?: number[] };
-        layout: { nodeIndex: number[]; bounds: number[][] };
-      }[];
-    }>('DOMSnapshot.captureSnapshot', { computedStyles: [] });
-    const main = documents[0];
-    if (!main) return undefined;
-    const ids = main.nodes.backendNodeId ?? [];
-    const boxes = new Map<number, { top: number; bottom: number }>();
-    main.layout.nodeIndex.forEach((nodeIndex, i) => {
-      const id = ids[nodeIndex];
-      const bounds = main.layout.bounds[i];
-      if (id !== undefined && bounds && bounds.length >= 4) {
-        boxes.set(id, { top: bounds[1]!, bottom: bounds[1]! + bounds[3]! });
-      }
-    });
-    const view = await this.evaluate<{ y: number; h: number }>('({ y: scrollY, h: innerHeight })');
-    return { boxes, viewportTop: view.y, viewportBottom: view.y + view.h };
+  /** What a snapshot is built from. */
+  private async readPage(): Promise<{
+    nodes: AXNode[];
+    dom: PageDom | undefined;
+    options: BuildSnapshotOptions;
+  }> {
+    const [nodes, dom] = await Promise.all([
+      this.accessibilityTree(),
+      this.pageDom().catch(() => undefined),
+    ]);
+    return {
+      nodes,
+      dom,
+      options: { ...this.options.snapshot, ...(dom ? { extras: dom.extras } : {}) },
+    };
+  }
+
+  /** Boxes, unmarked clickable elements and names of last resort, for the whole page. */
+  private async pageDom(): Promise<PageDom | undefined> {
+    return readPageDom(
+      await this.cdp.send<DomSnapshot>('DOMSnapshot.captureSnapshot', {
+        computedStyles: PAGE_DOM_STYLES,
+      }),
+    );
+  }
+
+  /**
+   * The accessibility tree of the page with the ones of its frames put in their place: sign-in
+   * boxes, editors and payment forms often live in a frame. Frames of another site run in another
+   * process and stay out of reach.
+   */
+  private async accessibilityTree(): Promise<AXNode[]> {
+    const { nodes } = await this.cdp.send<{ nodes: AXNode[] }>('Accessibility.getFullAXTree');
+    const owners = nodes.filter((n) => stringOf(n.role) === 'Iframe' && !n.ignored);
+    if (owners.length === 0) return nodes;
+    const { frameTree } = await this.cdp.send<{ frameTree: FrameTree }>('Page.getFrameTree');
+    const frames = (frameTree.childFrames ?? []).slice(0, MAX_FRAMES);
+    const trees = await Promise.all(
+      frames.map(async ({ frame }) => {
+        try {
+          const { backendNodeId } = await this.cdp.send<{ backendNodeId: number }>(
+            'DOM.getFrameOwner',
+            { frameId: frame.id },
+          );
+          const owner = owners.find((n) => n.backendDOMNodeId === backendNodeId);
+          if (!owner) return [];
+          const inner = await this.cdp.send<{ nodes: AXNode[] }>('Accessibility.getFullAXTree', {
+            frameId: frame.id,
+          });
+          const name = (id: string) => `${frame.id}:${id}`;
+          const root = inner.nodes.find((n) => !n.parentId);
+          if (!root) return [];
+          owner.childIds = [name(root.nodeId)];
+          return inner.nodes.map((n) => ({
+            ...n,
+            nodeId: name(n.nodeId),
+            parentId: n.parentId ? name(n.parentId) : owner.nodeId,
+            ...(n.childIds ? { childIds: n.childIds.map(name) } : {}),
+          }));
+        } catch {
+          return []; // a frame of another process, or one that just went away
+        }
+      }),
+    );
+    return [...nodes, ...trees.flat()];
   }
 
   private async refuseCookiesOnce(): Promise<{
@@ -726,21 +908,25 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
     return true;
   }
 
-  private async submitSignIn(): Promise<void> {
+  /** Send the form. False when its button stayed disabled. */
+  private async submitSignIn(): Promise<boolean> {
     // Some sites enable the button a moment after the last field is filled in.
     const deadline = Date.now() + 1500;
+    let sent = true;
     for (;;) {
       const state = await this.evaluate<'sent' | 'wait' | 'none'>(SUBMIT_SIGN_IN_SCRIPT).catch(
         () => 'sent' as const, // the click left the page before it could answer
       );
       if (state === 'sent') break;
       if (state === 'none' || Date.now() >= deadline) {
+        sent = state === 'none';
         await this.pressKey('Enter');
         break;
       }
       await sleep(100);
     }
     await this.settle();
+    return sent;
   }
 
   private async signInChallenge(): Promise<boolean> {
@@ -848,6 +1034,28 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
   private async settle(): Promise<void> {
     await sleep(SETTLE_MS);
     if (this.loading) await this.waitForLoad();
+    await this.waitUntilDrawn(2000);
+  }
+
+  /**
+   * Web apps draw their page after it has loaded: wait until it shows something and stops growing,
+   * so a snapshot does not miss what is about to appear.
+   */
+  private async waitUntilDrawn(maxMs: number): Promise<void> {
+    const deadline = Date.now() + maxMs;
+    let last = '';
+    let same = 0;
+    while (Date.now() < deadline) {
+      const [nodes, text] = await this.evaluate<[number, number]>(
+        '[document.getElementsByTagName("*").length, (document.body?.innerText ?? "").trim().length]',
+      ).catch((): [number, number] => [-1, 0]);
+      const now = `${nodes} ${text}`;
+      same = now === last ? same + 1 : 0;
+      last = now;
+      // An empty page gets the whole wait: something should come.
+      if (same >= 2 && text > 0) return;
+      await sleep(120);
+    }
   }
 
   private markLoaded(): void {
@@ -868,6 +1076,48 @@ export class CdpDriver implements BrowserDriver, PointerSurface {
       }),
     ]);
   }
+}
+
+const FILE_TYPES: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  webm: 'video/webm',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  pdf: 'application/pdf',
+};
+
+/** Whether a file field with this `accept` takes a file. Yes when its type is not known. */
+export function acceptsFile(accept: string, path: string): boolean {
+  const wanted = accept
+    .toLowerCase()
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const extension = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase();
+  const type = extension && FILE_TYPES[extension];
+  if (wanted.length === 0 || !extension || !type) return true;
+  return wanted.some(
+    (part) =>
+      part === '*/*' ||
+      part === `.${extension}` ||
+      part === type ||
+      (part.endsWith('/*') && type.startsWith(part.slice(0, -1))),
+  );
+}
+
+/** A Retry-After header, in seconds or as a date, in milliseconds from now. */
+function retryDelay(header: string): number | undefined {
+  const seconds = /^\s*\d+\s*$/.test(header)
+    ? Number(header)
+    : (Date.parse(header) - Date.now()) / 1000;
+  return Number.isFinite(seconds) ? Math.max(0, seconds) * 1000 : undefined;
 }
 
 /** Accept "example.com" as well as full URLs. */
