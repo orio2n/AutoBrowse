@@ -40,6 +40,8 @@ export interface LlmProvider {
   readonly id: string;
   readonly label: string;
   readonly model: string;
+  /** Any schema is followed exactly and at no cost, even one that changes on every request. */
+  readonly exactSchema?: boolean;
   chat(request: ChatRequest): Promise<ChatResponse>;
   listModels(): Promise<ModelInfo[]>;
 }

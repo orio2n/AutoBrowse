@@ -12,6 +12,7 @@ import type { ChatRequest, ChatResponse, LlmProvider, ModelInfo } from './types'
 
 /** A page snapshot, the history and the answer take up to about 5k tokens. */
 const MIN_CONTEXT = 6144;
+const MAX_GRAMMARS = 16;
 
 export interface LlamaCppOptions {
   /** Path to a .gguf file on disk. */
@@ -43,6 +44,7 @@ export class LlamaCppProvider implements LlmProvider {
   readonly id = 'built-in';
   readonly label = 'Built-in (llama.cpp)';
   readonly model: string;
+  readonly exactSchema = true;
   private loading: Promise<Loaded> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
   private readonly grammars = new Map<string, Promise<LlamaGrammar>>();
@@ -174,6 +176,9 @@ export class LlamaCppProvider implements LlmProvider {
     if (!grammar) {
       grammar = llama.createGrammarForJsonSchema(toGbnfJsonSchema(schema) as never);
       this.grammars.set(key, grammar);
+      // The agent's schema follows the page: keep only the latest ones.
+      const oldest = this.grammars.keys().next();
+      if (this.grammars.size > MAX_GRAMMARS && !oldest.done) this.grammars.delete(oldest.value);
     }
     return grammar;
   }
