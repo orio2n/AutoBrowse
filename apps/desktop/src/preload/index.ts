@@ -11,6 +11,7 @@ import {
   type McpView,
   type ModelsState,
   type Preferences,
+  type RecorderView,
   type SessionSummaryView,
 } from '../shared/ipc';
 
@@ -75,6 +76,11 @@ const api: AutoBrowseApi = {
 
   automations: () => ipcRenderer.invoke(IPC.automationsList),
   draftAutomation: (description) => ipcRenderer.invoke(IPC.automationsDraft, description),
+  recorderState: () => ipcRenderer.invoke(IPC.recorderState),
+  onRecorderChanged: (listener) => subscribe<RecorderView>(IPC.recorderChanged, listener),
+  startRecording: () => ipcRenderer.invoke(IPC.recorderStart),
+  finishRecording: () => ipcRenderer.invoke(IPC.recorderFinish),
+  cancelRecording: () => ipcRenderer.invoke(IPC.recorderCancel),
   saveAutomation: (input) => ipcRenderer.invoke(IPC.automationsSave, input),
   saveSessionAsAutomation: (sessionId) => ipcRenderer.invoke(IPC.automationsSaveSession, sessionId),
   deleteAutomation: (id) => ipcRenderer.invoke(IPC.automationsDelete, id),

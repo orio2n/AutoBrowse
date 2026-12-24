@@ -1,4 +1,4 @@
-import { CdpDriver, type CdpTransport } from '@autobrowse/browser';
+import { CdpDriver, PageRecorder, type CdpTransport } from '@autobrowse/browser';
 import { session, WebContentsView, type Debugger } from 'electron';
 import { DEMO_URL } from '../shared/demo';
 import type { BrowserState } from '../shared/ipc';
@@ -52,6 +52,8 @@ function debuggerTransport(dbg: Debugger): CdpTransport {
 export class AutomationBrowser {
   readonly view: WebContentsView;
   readonly driver: CdpDriver;
+  /** Tells what the user does in the page, while they record. */
+  readonly recorder: PageRecorder;
 
   /** `pauseMs`: the shortest time between two pages of one site, now. */
   constructor(pauseMs: () => number) {
@@ -86,6 +88,7 @@ export class AutomationBrowser {
       // The pause between pages counts in it.
       loadTimeoutMs: 20_000,
     });
+    this.recorder = new PageRecorder(transport, this.driver);
 
     // Load a page right away: until a page exists there is no renderer to answer CDP commands.
     void this.goHome();

@@ -23,6 +23,7 @@ import { McpRuns } from './mcp-runs';
 import { McpService } from './mcp-server';
 import { buildMcpServer } from './mcp-tools';
 import { PreferencesStore } from './preferences';
+import { Recorder } from './recorder';
 import { SecretVault } from './secrets';
 import { ModelService } from './models';
 import {
@@ -156,7 +157,7 @@ function createWindow(): void {
   });
   // Only runs are paced: the user browses at their own speed.
   const browser = new AutomationBrowser(() =>
-    agent.running ? preferences.get().sitePauseSeconds * 1000 : 0,
+    agent.running && !recorder.recording ? preferences.get().sitePauseSeconds * 1000 : 0,
   );
   window.contentView.addChildView(ui);
   window.contentView.addChildView(browser.view);
@@ -192,6 +193,7 @@ function createWindow(): void {
       }
     },
   );
+  const recorder: Recorder = new Recorder(browser, agent, automations, secrets, accounts);
   const workflows = new WorkflowEngine(
     automations,
     agent,
@@ -217,6 +219,7 @@ function createWindow(): void {
     workflows,
     tables,
     mcp,
+    recorder,
   });
   const disconnectMcp = mcpRuns.connect({ agent, sessions, automations, workflows, tables });
 
@@ -234,6 +237,8 @@ function createWindow(): void {
   // With scheduled automations, or other apps connected, closing the window keeps AutoBrowse
   // running in the tray.
   window.on('close', (event) => {
+    // Keep what was recorded, and let the scheduled runs go on.
+    void recorder.finish().catch((error: unknown) => console.warn('[recorder]', error));
     if (quitting || !preferences.get().runInBackground) return;
     const scheduled = scheduler?.hasSchedules();
     if (!scheduled && !mcp.state().running) return;

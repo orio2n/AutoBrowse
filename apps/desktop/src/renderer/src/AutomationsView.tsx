@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type {
   AutomationView,
   ModelsState,
+  RecordedAutomationView,
   Schedule,
   TableData,
   TableView,
@@ -94,7 +95,7 @@ interface Draft {
   table: (Omit<TableData, 'delimiter'> & { total: number }) | null;
   /** Set once the user chooses a file or removes the table. */
   newTable?: TableData | null;
-  /** What to look at, for a draft made by the model, or from an example. */
+  /** What to look at, for a draft made by the model, from an example or from a recording. */
   notes?: string[];
 }
 
@@ -131,11 +132,16 @@ export function AutomationsView({
   ready,
   onRun,
   onOpenModels,
+  onRecord,
+  recorded,
 }: {
   models: ModelsState | null;
   ready: boolean;
   onRun: () => void;
   onOpenModels: () => void;
+  onRecord: () => void;
+  /** What was just recorded: opened here, to be checked. */
+  recorded: RecordedAutomationView | null;
 }) {
   const [automations, setAutomations] = useState<AutomationView[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -145,6 +151,12 @@ export function AutomationsView({
     void api.automations().then(setAutomations);
     return unsubscribe;
   }, []);
+
+  useEffect(() => {
+    if (!recorded) return;
+    // It is saved, and in the list: never replace what the user was editing.
+    setDraft((current) => current ?? draftOf(recorded.automation, null, recorded.notes));
+  }, [recorded]);
 
   if (draft) {
     return (
@@ -167,6 +179,7 @@ export function AutomationsView({
         models={models}
         ready={ready}
         onOpenModels={onOpenModels}
+        onRecord={onRecord}
         // A description may take a while: never replace what the user opened meanwhile.
         onDraft={(made) =>
           setDraft((current) => current ?? newDraft(made.name, made.workflow, made.notes))
@@ -190,8 +203,8 @@ export function AutomationsView({
       {automations.length === 0 && (
         <div className="empty-detail">
           <p className="hint">
-            No automations yet. Describe one above, start from an example, or build it block by
-            block with <strong>New automation</strong>.
+            No automations yet. Describe one above, record it, start from an example, or build it
+            block by block with <strong>New automation</strong>.
           </p>
         </div>
       )}

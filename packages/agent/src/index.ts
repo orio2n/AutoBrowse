@@ -6,6 +6,7 @@ export * from './choices';
 export * from './commands';
 export * from './connectors';
 export * from './cookies';
+export * from './demonstration';
 export * from './draft';
 export * from './execute';
 export * from './feedback';

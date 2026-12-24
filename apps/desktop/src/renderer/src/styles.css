@@ -588,6 +588,89 @@ kbd {
   padding: 4px 0;
 }
 
+.toolbar button.record {
+  width: auto;
+  padding: 4px 12px;
+}
+
+button.record {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.toolbar button.record.on {
+  background: var(--error);
+  border-color: var(--error);
+  color: var(--accent-text);
+}
+
+.record-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--error);
+}
+
+.record.on .record-dot {
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.record-dot.on {
+  animation: recording 1.6s ease-in-out infinite;
+}
+
+@keyframes recording {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .record-dot.on {
+    animation: none;
+  }
+}
+
+.recorder {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.recorder p {
+  margin: 0;
+}
+
+.recorded {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0 0 0 26px;
+  overflow-y: auto;
+}
+
+.recorded li {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  overflow-wrap: anywhere;
+}
+
+.recorded-notes {
+  flex: 0 1 auto;
+  margin: 0;
+  padding-left: 18px;
+  overflow-y: auto;
+}
+
 .toolbar button svg {
   display: block;
   margin: auto;

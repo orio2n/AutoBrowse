@@ -1,5 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import type { AccountView, BrowserState, ModelsState } from '../../shared/ipc';
+import type {
+  AccountView,
+  BrowserState,
+  ModelsState,
+  RecordedAutomationView,
+  RecorderView,
+} from '../../shared/ipc';
 import { AccountsView } from './AccountsView';
 import { AgentPanel } from './AgentPanel';
 import { api } from './api';
@@ -9,6 +15,7 @@ import { CommandsPanel } from './CommandsPanel';
 import { readable } from './errors';
 import { ModelsPanel } from './ModelsPanel';
 import { Nav, SECTIONS, type Section } from './Nav';
+import { RecorderPanel } from './RecorderPanel';
 import { SessionsView } from './SessionsView';
 import { SettingsView, useTheme } from './SettingsView';
 
@@ -31,10 +38,19 @@ export function App() {
   const [pageVersion, setPageVersion] = useState(0);
   /** A goal started from another section, for the user to finish typing. */
   const [goalDraft, setGoalDraft] = useState<{ text: string } | null>(null);
-  /** A sign-in started from Accounts: in progress, or how it ended. */
-  const [signIn, setSignIn] = useState<{ tone: 'busy' | 'ok' | 'error'; text: string } | null>(
+  /** Above the page: a sign-in started from Accounts, or why a recording did not work. */
+  const [notice, setNotice] = useState<{ tone: 'busy' | 'ok' | 'error'; text: string } | null>(
     null,
   );
+  const [recorder, setRecorder] = useState<RecorderView>({
+    recording: false,
+    blocks: [],
+    notes: [],
+    full: false,
+  });
+  const [savingRecording, setSavingRecording] = useState(false);
+  /** What was just recorded, for the user to check. */
+  const [recorded, setRecorded] = useState<RecordedAutomationView | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
   useTheme();
 
@@ -85,12 +101,18 @@ export function App() {
     return unsubscribe;
   }, []);
 
+  useEffect(() => {
+    const unsubscribe = api.onRecorderChanged(setRecorder);
+    void api.recorderState().then(setRecorder);
+    return unsubscribe;
+  }, []);
+
   useEffect(
     () =>
       api.onAgentEvent((event) => {
         if (event.type === 'started') {
           setRunning(true);
-          setSignIn(null);
+          setNotice(null);
         }
         if (event.type === 'finished') setRunning(false);
         // A run (often a scheduled one) waits for the user: show where to answer.
@@ -137,12 +159,37 @@ export function App() {
   /** Show the browser while it signs in: a code or a CAPTCHA is for the user to complete there. */
   const signInNow = async (account: AccountView) => {
     showBrowser();
-    setSignIn({ tone: 'busy', text: `Signing in to ${account.label}…` });
+    setNotice({ tone: 'busy', text: `Signing in to ${account.label}…` });
     try {
       const result = await api.signInAccount(account.id);
-      setSignIn({ tone: result.ok ? 'ok' : 'error', text: result.message });
+      setNotice({ tone: result.ok ? 'ok' : 'error', text: result.message });
     } catch (e) {
-      setSignIn({ tone: 'error', text: readable(e) });
+      setNotice({ tone: 'error', text: readable(e) });
+    }
+  };
+
+  /** Let the user do a task in the browser, to have it done again. */
+  const startRecording = async () => {
+    showBrowser();
+    setNotice(null);
+    try {
+      await api.startRecording();
+    } catch (e) {
+      setNotice({ tone: 'error', text: readable(e) });
+    }
+  };
+  const finishRecording = async () => {
+    setSavingRecording(true);
+    try {
+      const made = await api.finishRecording();
+      if (made) {
+        setRecorded(made);
+        setSection('automations');
+      } else setNotice({ tone: 'error', text: 'Nothing was done in the page: nothing to save.' });
+    } catch (e) {
+      setNotice({ tone: 'error', text: readable(e) });
+    } finally {
+      setSavingRecording(false);
     }
   };
 
@@ -153,34 +200,43 @@ export function App() {
       <Nav
         section={section}
         onSelect={setSection}
-        running={running}
+        running={running || recorder.recording}
         modelStatus={models?.active?.status ?? 'none'}
       />
 
       <div className="section browser-section" hidden={section !== 'browser'}>
         <aside className="panel">
-          <nav className="tabs" role="tablist" aria-label="Side panel">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'agent'}
-              className={tab === 'agent' ? 'tab selected' : 'tab'}
-              onClick={() => setTab('agent')}
-            >
-              Agent
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'console'}
-              className={tab === 'console' ? 'tab selected' : 'tab'}
-              onClick={() => setTab('console')}
-              title="Drive the page by hand with commands"
-            >
-              Console
-            </button>
-          </nav>
-          <div className="tab-body" hidden={tab !== 'agent'}>
+          {recorder.recording ? (
+            <RecorderPanel
+              recorder={recorder}
+              busy={savingRecording}
+              onFinish={() => void finishRecording()}
+              onCancel={() => void api.cancelRecording()}
+            />
+          ) : (
+            <nav className="tabs" role="tablist" aria-label="Side panel">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'agent'}
+                className={tab === 'agent' ? 'tab selected' : 'tab'}
+                onClick={() => setTab('agent')}
+              >
+                Agent
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'console'}
+                className={tab === 'console' ? 'tab selected' : 'tab'}
+                onClick={() => setTab('console')}
+                title="Drive the page by hand with commands"
+              >
+                Console
+              </button>
+            </nav>
+          )}
+          <div className="tab-body" hidden={recorder.recording || tab !== 'agent'}>
             <AgentPanel
               models={models}
               onOpenModels={() => setSection('models')}
@@ -191,7 +247,7 @@ export function App() {
               draft={goalDraft}
             />
           </div>
-          <div className="tab-body" hidden={tab !== 'console'}>
+          <div className="tab-body" hidden={recorder.recording || tab !== 'console'}>
             <CommandsPanel pageVersion={pageVersion} />
           </div>
         </aside>
@@ -245,12 +301,26 @@ export function App() {
               aria-label="Address"
               spellCheck={false}
             />
+            <button
+              type="button"
+              className={recorder.recording ? 'record on' : 'record'}
+              disabled={running || savingRecording}
+              title={
+                recorder.recording
+                  ? 'Stop, and save what you did as an automation'
+                  : 'Do a task yourself in the page, and have it done again'
+              }
+              onClick={() => void (recorder.recording ? finishRecording() : startRecording())}
+            >
+              <span className="record-dot" aria-hidden />
+              {recorder.recording ? 'Stop' : 'Record'}
+            </button>
           </form>
-          {signIn && (
-            <div className={`browser-notice ${signIn.tone}`} role="status">
-              <span className="grow">{signIn.text}</span>
-              {signIn.tone !== 'busy' && (
-                <button type="button" className="secondary" onClick={() => setSignIn(null)}>
+          {notice && (
+            <div className={`browser-notice ${notice.tone}`} role="status">
+              <span className="grow">{notice.text}</span>
+              {notice.tone !== 'busy' && (
+                <button type="button" className="secondary" onClick={() => setNotice(null)}>
                   Close
                 </button>
               )}
@@ -281,6 +351,8 @@ export function App() {
           ready={ready}
           onRun={showBrowser}
           onOpenModels={() => setSection('models')}
+          onRecord={() => void startRecording()}
+          recorded={recorded}
         />
       </div>
 

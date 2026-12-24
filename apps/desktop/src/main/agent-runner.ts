@@ -93,6 +93,8 @@ export class AgentRunner {
   private starting = false;
   /** A sign-in started from the Accounts section is using the browser. */
   private signingIn = false;
+  /** The user has the browser for themselves, to record a task. */
+  private held = false;
   private nextRequestId = 1;
   private pending = new Map<number, (value: boolean | string | null) => void>();
   /** While paused: resolves when the user resumes or stops. */
@@ -109,8 +111,20 @@ export class AgentRunner {
     private readonly send: (event: AgentEventView) => void,
   ) {}
 
+  /** The browser is taken: by a run, a sign-in or a recording. */
   get running(): boolean {
-    return this.controller !== null || this.starting || this.signingIn;
+    return this.controller !== null || this.starting || this.signingIn || this.held;
+  }
+
+  /** Keep runs off the browser while the user records a task, until the result is called. */
+  hold(): () => void {
+    if (this.running) {
+      throw new Error('The browser is busy with a run. Stop it, or wait for it to end.');
+    }
+    this.held = true;
+    return () => {
+      this.held = false;
+    };
   }
 
   /** Ask the model for a plan of the goal, for the user to read and edit before it runs. */
@@ -126,7 +140,7 @@ export class AgentRunner {
 
   /** Ask the model for the blocks of an automation, for the user to correct and save. */
   async draft(description: string): Promise<AutomationDraft> {
-    if (this.running) {
+    if (this.running && !this.held) {
       throw new Error('The model is busy with a run. Try again when it is over.');
     }
     const provider = await this.readyProvider();
@@ -222,6 +236,7 @@ export class AgentRunner {
       throw new Error('A goal is already running. Stop it first.');
     }
     if (this.signingIn) throw new Error('A sign-in is in progress. Try again in a moment.');
+    if (this.held) throw new Error('A recording is in progress. Stop it first.');
     const { recording } = options;
     let provider: LlmProvider;
     try {
@@ -456,7 +471,11 @@ export class AgentRunner {
   /** Open an account's sign-in page and sign in, for the Accounts section. No model is involved. */
   async signIn(id: string): Promise<AccountSignInView> {
     if (this.running) {
-      throw new Error('The browser is busy with a goal. Stop it or wait for it to end.');
+      throw new Error(
+        this.held
+          ? 'A recording is in progress. Stop it first.'
+          : 'The browser is busy with a goal. Stop it or wait for it to end.',
+      );
     }
     const account = this.accounts.reveal().find((a) => a.id === id);
     if (!account) throw new Error('The password of this account cannot be read. Type it again.');

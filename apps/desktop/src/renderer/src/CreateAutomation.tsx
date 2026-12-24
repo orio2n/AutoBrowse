@@ -145,11 +145,14 @@ export function CreateAutomation({
   models,
   ready,
   onOpenModels,
+  onRecord,
   onDraft,
 }: {
   models: ModelsState | null;
   ready: boolean;
   onOpenModels: () => void;
+  /** Do the task by hand in the browser, to have it done again. */
+  onRecord: () => void;
   onDraft: (draft: AutomationDraftView) => void;
 }) {
   const [text, setText] = useState('');
@@ -193,9 +196,17 @@ export function CreateAutomation({
           <button type="submit" disabled={!ready || busy || !text.trim()}>
             {busy ? 'Writing the blocks…' : 'Create the blocks'}
           </button>
+          <button
+            type="button"
+            className="secondary record"
+            title="Click through the task once in the browser. No model is needed"
+            onClick={onRecord}
+          >
+            <span className="record-dot" aria-hidden /> Record it myself
+          </button>
           <span className="hint">
             {!ready
-              ? 'Choose a model first, or start from an example below.'
+              ? 'Choose a model to describe it, or record it without one.'
               : busy && models?.active?.status !== 'ready'
                 ? 'The model is loading: the first time takes a moment.'
                 : 'You check the blocks before anything runs.'}

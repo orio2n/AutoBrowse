@@ -6,6 +6,7 @@ import {
   isBrowserAction,
   isTask,
   isValueName,
+  MAX_BLOCKS,
   normalizeDomain,
   type AutomationDraft,
   type Plan,
@@ -44,6 +45,7 @@ import type { McpService } from './mcp-server';
 import type { ModelService } from './models';
 import { dataDir } from './paths';
 import type { PreferencesStore } from './preferences';
+import type { Recorder } from './recorder';
 import { scheduleProblem } from './schedule';
 import type { SecretVault } from './secrets';
 import { browseFolder, fileThumbnail } from './folder-picker';
@@ -94,6 +96,10 @@ const HANDLED_CHANNELS = [
   IPC.automationsAnswer,
   IPC.automationsExport,
   IPC.parseTable,
+  IPC.recorderState,
+  IPC.recorderStart,
+  IPC.recorderFinish,
+  IPC.recorderCancel,
   IPC.runGoal,
   IPC.planGoal,
   IPC.preferencesGet,
@@ -198,12 +204,13 @@ export interface Services {
   tables: TableStore;
   connectors: ConnectorStore;
   mcp: McpService;
+  recorder: Recorder;
 }
 
 /** Wire the UI to the automation browser, the models and the agent. Call once per window. */
 export function registerIpc(ui: WebContents, services: Services): void {
   const { browser, models, dexter, sessions, automations, agent, preferences } = services;
-  const { secrets, accounts, workflows, tables, connectors, mcp } = services;
+  const { secrets, accounts, workflows, tables, connectors, mcp, recorder } = services;
   for (const channel of HANDLED_CHANNELS) ipcMain.removeHandler(channel);
   for (const channel of LISTENED_CHANNELS) ipcMain.removeAllListeners(channel);
 
@@ -215,6 +222,7 @@ export function registerIpc(ui: WebContents, services: Services): void {
 
   ipcMain.handle(IPC.navigate, async (event, url: unknown) => {
     if (!fromUi(event) || typeof url !== 'string') return;
+    recorder.opened(url);
     await driver.navigate(normalizeUrl(url));
   });
 
@@ -222,10 +230,14 @@ export function registerIpc(ui: WebContents, services: Services): void {
     if (fromUi(event)) await browser.goHome();
   });
   ipcMain.handle(IPC.goBack, (event) => {
-    if (fromUi(event)) browser.contents.navigationHistory.goBack();
+    if (!fromUi(event)) return;
+    recorder.moved();
+    browser.contents.navigationHistory.goBack();
   });
   ipcMain.handle(IPC.goForward, (event) => {
-    if (fromUi(event)) browser.contents.navigationHistory.goForward();
+    if (!fromUi(event)) return;
+    recorder.moved();
+    browser.contents.navigationHistory.goForward();
   });
   ipcMain.handle(IPC.reload, (event) => {
     if (fromUi(event)) browser.contents.reload();
@@ -577,6 +589,18 @@ export function registerIpc(ui: WebContents, services: Services): void {
     if (!fromUi(event) || !text) throw new Error('Describe what to automate first');
     return draftView(await agent.draft(text));
   });
+  ipcMain.handle(IPC.recorderState, (event) => (fromUi(event) ? recorder.state() : undefined));
+  ipcMain.handle(IPC.recorderStart, async (event) => {
+    if (fromUi(event)) await recorder.start();
+  });
+  ipcMain.handle(IPC.recorderFinish, (event) => (fromUi(event) ? recorder.finish() : null));
+  ipcMain.handle(IPC.recorderCancel, async (event) => {
+    if (fromUi(event)) await recorder.cancel();
+  });
+  const unsubscribeRecorder = recorder.onChange((state) => {
+    if (!ui.isDestroyed()) ui.send(IPC.recorderChanged, state);
+  });
+  ui.once('destroyed', unsubscribeRecorder);
   ipcMain.handle(IPC.automationsSaveSession, (event, sessionId: unknown) => {
     const session =
       fromUi(event) && typeof sessionId === 'string' ? sessions.get(sessionId) : undefined;
@@ -748,7 +772,7 @@ function readPlan(input: unknown, goal: string): Plan {
   return { goal, steps, domains, live, ...(checks.length > 0 ? { checks } : {}) };
 }
 
-/** Check a workflow sent by the UI: a valid trigger, and 1 to 20 well-formed blocks. */
+/** Check a workflow sent by the UI: a valid trigger, and a list of well-formed blocks. */
 function readWorkflow(input: unknown): Workflow {
   if (!input || typeof input !== 'object') throw new Error('Invalid workflow');
   const value = input as { trigger?: unknown; nodes?: unknown };
@@ -756,7 +780,7 @@ function readWorkflow(input: unknown): Workflow {
   if (!Array.isArray(value.nodes) || value.nodes.length === 0) {
     throw new Error('Add at least one block');
   }
-  if (value.nodes.length > 20) throw new Error('20 blocks at most');
+  if (value.nodes.length > MAX_BLOCKS) throw new Error(`${MAX_BLOCKS} blocks at most`);
   const nodes = value.nodes.map((raw, i) => readNode(raw, i));
   if (!nodes.some((n) => n.kind === 'run' || isTask(n))) {
     throw new Error('Add at least one block that does something in a page');

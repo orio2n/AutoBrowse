@@ -63,6 +63,11 @@ export const IPC = {
   automationsExport: 'automations:export',
   parseTable: 'tables:parse',
   automationsChanged: 'automations:changed',
+  recorderState: 'recorder:state',
+  recorderChanged: 'recorder:changed',
+  recorderStart: 'recorder:start',
+  recorderFinish: 'recorder:finish',
+  recorderCancel: 'recorder:cancel',
   preferencesGet: 'preferences:get',
   preferencesSet: 'preferences:set',
   preferencesChanged: 'preferences:changed',
@@ -565,6 +570,23 @@ export interface AutomationDraftView {
   notes: string[];
 }
 
+/** A task the user is doing by hand in the browser, to have it done again (ADR-023). */
+export interface RecorderView {
+  recording: boolean;
+  /** What was done so far, one line per block. */
+  blocks: string[];
+  /** What is left out, or needs a look before running it. */
+  notes: string[];
+  /** It has as many blocks as an automation may have: nothing more is kept. */
+  full: boolean;
+}
+
+/** The automation a recording became. It is saved already. */
+export interface RecordedAutomationView {
+  automation: AutomationView;
+  notes: string[];
+}
+
 /** What the user edits. */
 export interface AutomationInput {
   name: string;
@@ -742,6 +764,14 @@ export interface AutoBrowseApi {
   automations(): Promise<AutomationView[]>;
   /** Ask the model for the blocks that do what this text describes. Nothing is saved nor run. */
   draftAutomation(description: string): Promise<AutomationDraftView>;
+  recorderState(): Promise<RecorderView>;
+  onRecorderChanged(listener: (state: RecorderView) => void): () => void;
+  /** Record what the user does in the browser; rejects with a readable error. */
+  startRecording(): Promise<void>;
+  /** Stop, and save it as an automation. Null when nothing was done. */
+  finishRecording(): Promise<RecordedAutomationView | null>;
+  /** Stop, and keep nothing. */
+  cancelRecording(): Promise<void>;
   /** Create (no id) or update an automation; rejects with a readable error. */
   saveAutomation(input: AutomationInput & { id?: string }): Promise<AutomationView>;
   /** A one-block automation from a past run: its goal, start page and plan. */
