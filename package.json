@@ -9,7 +9,7 @@
   },
   "homepage": "https://github.com/orio2n/AutoBrowse#readme",
   "bugs": "https://github.com/orio2n/AutoBrowse/issues",
-  "description": "Local AI that drives your browser, step by step.",
+  "description": "Create web automations on your own computer, with a small local AI.",
   "type": "module",
   "workspaces": [
     "packages/*",

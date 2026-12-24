@@ -6,6 +6,8 @@ Risk first. The biggest unknown is whether small local models can drive a browse
 
 **Revised 2026-12-21:** AutoBrowse must itself be the model host, like Atomic Chat or LM Studio, not a client of them. The built-in runtime and the core of the marketplace (M3) are therefore built together with the M1 agent loop, so the first natural-language test already runs on a model downloaded inside the app. External servers stay supported as an option.
 
+**Revised 2026-12-23:** M0 to M2 answered the question: small models do not drive a browser reliably when they choose every step (L2: 43 %), and a first pass shows them right on nearly every precise question asked one at a time (to be confirmed by the bench for blocks). AutoBrowse is now a portal for creating automations made of blocks (`vision.md`, ADR-022). M4 becomes the heart of the product and comes first; the open items of M1 and M2 that only serve an improvising agent are parked.
+
 Safety is not a late milestone: each milestone has a **Safety baseline** that applies to all of its items.
 
 ## Overview
@@ -13,10 +15,10 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 | # | Milestone | Outcome | Status |
 | --- | --- | --- | --- |
 | M0 | Foundations and spikes | Monorepo, CI, and the three riskiest techniques proven | 🟡 |
-| M1 | First agent loop | One instruction, and the agent acts in the embedded browser until done | 🟡 |
-| M2 | Step-by-step plans | Goal → editable plan → executed and verified step by step | 🟡 |
+| M1 | First agent loop | One instruction, and the agent acts in the embedded browser until done | ⏸ |
+| M2 | Step-by-step plans | Goal → editable plan → executed and verified step by step | ⏸ |
 | M3 | Local models and marketplace | One-click model download and a built-in runtime, no terminal | 🟡 |
-| M4 | Recipes | Save, replay without the model, self-heal, schedule | 🟡 |
+| **M4** | **Automations** | **A sentence → blocks to check → run, save, schedule, one run per row** | 🟡 **now** |
 | M5 | Trust and reach | Secrets vault, hardened safety, external Chrome, CLI and MCP | ⬜ |
 | M6 | v1.0 release | Signed installers, auto-update, docs, translatable UI | ⬜ |
 
@@ -40,7 +42,9 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 ---
 
-## M1 — First agent loop 🟡
+## M1 — First agent loop ⏸
+
+> Parked 2026-12-23 (ADR-022): the loop runs the actions of the blocks. The L2 target for an improvising agent is no longer pursued.
 
 **Goal:** prove the observe → decide → act loop with one natural-language instruction.
 
@@ -60,7 +64,9 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 ---
 
-## M2 — Step-by-step plans 🟡
+## M2 — Step-by-step plans ⏸
+
+> Parked 2026-12-23 (ADR-022): blocks replace plans as what the user reads and edits. Variables landed with them, in M4. Run history in SQLite and the robustness bench (L4) still matter and move to M4.
 
 **Goal:** the heart of the product: a goal becomes successive instructions that the user controls.
 
@@ -68,9 +74,9 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - [ ] Plan editor: edit, reorder, insert and delete steps, before and during a run. 🟡 Before a run and after it (then run again, or from any step); editing during a run still to do
 - [x] Step executor: runs the M1 loop scoped to one step, then verifies that step's expected outcome (2026-12-22, `runPlan`: the model checks the expected outcome on a fresh snapshot; a step that claims success too early gets one more try with the reason; cheap checks such as URL patterns still to do)
 - [x] Run controls: pause, resume, retry step, skip step, run from step N (2026-12-22: pause holds the run before its next action; a failed step asks Retry, Skip or Stop; any step can be run again with the earlier results)
-- [ ] Variables: steps output named values (`{{steps.find_total.total}}`) and use inputs (`{{inputs.email}}`)
+- [x] Variables: landed as the values of blocks (2026-12-23, ADR-022)
 - [x] `ask_user`: the agent asks a question mid-run and continues with the answer
-- [ ] Login handoff: when a sign-in is needed, the agent pauses and the user signs in in the embedded browser; the session persists in the isolated profile
+- [x] Login handoff: when a sign-in is needed, the agent pauses and the user signs in in the embedded browser; the session persists in the isolated profile (2026-12-23, ADR-020)
 - [ ] Run history in SQLite: steps, actions, results and screenshots of every run (ADR-008). 🟡 The Sessions section keeps every run with its steps, result, model and tokens (search, run again, delete), stored in `sessions.json` for now; SQLite and screenshots still to do
 - [ ] Bench L3 (multi-page, multi-step) and L4 (robustness: cookie banners, pop-ups, slow loads, layout variants). 🟡 L4 has two cookie-banner tasks (a French modal that blocks the page, an English bottom bar), whose checks also require the banner to be refused
 
@@ -95,7 +101,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - [x] Device and loading (2026-12-22, asked by the maintainer): GPU (default) or CPU for built-in models; the chosen model is remembered but loads on the first goal or with "Load now", not at start-up; "Unload" frees its memory
 - [x] Cloud providers and other servers, opt-in (2026-12-22, asked by the maintainer; ADR-003 update): OpenAI, Anthropic, Gemini, Mistral, Groq, OpenRouter or any OpenAI-compatible address, with the user's key encrypted by `safeStorage`; the UI says that goals and pages go to the provider, and each run says where its tokens went
 - [ ] Built-in runtime: node-llama-cpp in a `utilityProcess`, automatic GPU backend selection, crash isolation and restart (ADR-003). 🟡 Runs in the main process with automatic GPU selection; isolation still to do
-- [ ] Onboarding wizard: hardware check → recommended model → download → demo task on a bundled fixture page. 🟡 The Agent tab shows a three-step guide with the recommended model one click away, and example goals; the bundled demo page is still to do
+- [ ] Onboarding wizard: hardware check → recommended model → download → demo task on a bundled fixture page. 🟡 Automations shows a three-step guide with the recommended model one click away; the bundled demo page and its automation, ready to run, landed (2026-12-24: served on this PC at a fixed address, so the blocks and gates treat it as any site; not yet run with a real model). The wizard itself is still to do
 - [ ] 🔬 Vision models (optional): VLM support (GGUF + mmproj) for screenshot reasoning on canvas-heavy pages
 - [ ] Mouse model (optional): Dexter-1 0.8B as the agent's "hands" for gestures the accessibility tree cannot express (ADR-011). 🟡 Client, `gesture` action, press gates, server install and start, Models-tab section and three L3 bench tasks landed. Measured on an RTX 4060 Laptop: Dexter alone 3/3 gestures; Qwen2.5-VL 7B + Dexter 2/3 L3 tasks (the slider task runs out of time with Qwen partly on the CPU). In-app download of the Dexter model still to do
 
@@ -105,9 +111,23 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 
 ---
 
-## M4 — Recipes 🟡
+## M4 — Automations 🟡 (current focus)
 
-**Goal:** an automation that worked once keeps working, cheaply.
+**Goal:** anyone can create an automation that works, and it keeps working, cheaply.
+
+- [x] Blocks with one small job for the model: open a page, fill in fields, click, get information, check the page, summarize (2026-12-23, ADR-022)
+- [x] From a sentence to blocks, with what to check pointed out; four examples to start from (2026-12-23)
+- [x] Automations is the home of the app; free goals are folded away as experimental (2026-12-23)
+- [x] Values passed between blocks, numbers compared by code, one column per value in exports (2026-12-23)
+- [ ] Bench for blocks: each kind of block and drafts, several runs, on the recommended models; the catalog ranks models by it. **Next**, since the default model (Qwen3 4B) has not been tried with blocks yet
+- [x] Record a task: do it once by hand in the browser, and it becomes blocks that run again without the model (2026-12-24, ADR-023; not yet tried on real sites, no test yet)
+- [ ] Recordings: hover menus, date and slider fields, files, and "Get information" by pointing at it while recording
+- [ ] Try a block alone from the editor, on the page that is open
+- [ ] Pick a control by pointing at it in the page, instead of naming it
+- [ ] Lists: every item of a list, over several pages, as rows
+- [ ] Blocks to download a file to a folder and to upload one (the actions exist, ADR-018)
+- [ ] Create automations made of blocks over MCP (ADR-021 saves goals only)
+- [ ] Run history in SQLite, with screenshots (from M2, ADR-008)
 
 - [ ] Recipe format v1 in YAML (draft in `architecture.md`): goal, inputs, steps, action cache, allowed domains, schedule (ADR-006)
 - [ ] Save a successful run as a recipe; import and export `.autobrowse.yaml` files. 🟡 Automations are workflows (ADR-013): a trigger and a chain of blocks (run a goal, wait, condition, notify) built in a visual editor; a run saved from Sessions keeps its plan and replays it; runs still go through the model, and YAML import and export are still to do
@@ -117,7 +137,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - [x] Scheduler: cron-like schedules while the app runs in the tray, a missed-run policy, desktop notifications (2026-12-22, ADR-013: every day at chosen times and weekdays, every N hours or minutes, once; catch-up of a missed run within 12 hours when allowed; tray icon with pause; notifications when a scheduled run ends or waits for an OK)
 - [ ] Outputs: extracted data to CSV or JSON files, downloads to a chosen folder. 🟡 Results of rows and of past runs export to CSV and JSON (2026-12-23); downloads to a folder still to do
 
-**Done when:** replaying a recipe on an unchanged fixture makes 0 model calls and succeeds every time; on a modified fixture it heals the broken step and asks for approval; a scheduled recipe runs unattended up to its first confirmation gate.
+**Done when:** the blocks and drafts metrics of `vision.md` hold with the default model; replaying a recipe on an unchanged fixture makes 0 model calls and succeeds every time; on a modified fixture it heals the broken step and asks for approval; a scheduled recipe runs unattended up to its first confirmation gate.
 
 **Safety baseline:** scheduled runs never auto-approve a gate: they pause and notify. An imported recipe shows its domains and gates before its first run. ✅ for scheduled runs (2026-12-22): a gate waits in the agent panel and a notification asks for the user's OK.
 
@@ -135,7 +155,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - [ ] Per-site permissions UI: allowed, ask, blocked
 - [ ] External browser mode: drive the user's own Chrome through CDP, with a dedicated profile (ADR-002)
 - [ ] CLI: `autobrowse run recipe.autobrowse.yaml --inputs contacts.csv`
-- [ ] 🔬 MCP server exposing "run recipe" and "run goal" to other local agents (Claude Desktop, Cline and others)
+- [x] MCP server exposing "run recipe" and "run goal" to other local agents, Claude Code first (2026-12-23, ADR-021: goals, automations, questions; not yet tried with a real model behind it)
 
 **Done when:** L5 = 100 % with the default model; an automated check proves secrets never appear in prompts, logs or bench traces.
 
@@ -150,7 +170,7 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - [ ] Installers: Windows (NSIS, signed), macOS (dmg, signed and notarized), Linux (AppImage and deb)
 - [ ] Auto-update with signed releases, opt-out
 - [ ] UI in English, with every string externalised (i18n) so the community can add translations
-- [ ] Documentation site: getting started, writing good goals, recipes, providers, safety model, FAQ
+- [ ] Documentation site: getting started, writing good goals, recipes, providers, safety model, FAQ. 🟡 Landing page ready for GitHub Pages (2026-12-24, `docs/index.html`); the documentation itself is still to do
 - [ ] Accessibility pass on the UI (keyboard navigation, screen readers)
 - [ ] Resource use: low idle memory, model unloaded when idle
 
@@ -161,7 +181,6 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 ## Later (post-1.0 ideas, unordered)
 
 - Community recipe gallery: signed, reviewed, with required domains and gates shown before install
-- Demonstration mode: do a task once by hand, and AutoBrowse turns it into natural-language steps
 - Chrome extension front-end that talks to the local app
 - Multiple tabs and parallel steps
 - Voice goals through local speech-to-text
@@ -185,3 +204,10 @@ Safety is not a late milestone: each milestone has a **Safety baseline** that ap
 - 2026-12-23: the maintainer asked for replay without the model, one run per CSV row, and CSV and JSON export (ADR-016): most of M4 landed.
 - 2026-12-23: after a run on Amazon, the maintainer asked for the agent to ask the user when it does not know (ADR-017). Human checks are now always handed to the user.
 - 2026-12-23: the maintainer asked for folders the agent can use, to upload images to a site for example, and for a connector system: connectors (ADR-018) landed in M5, with folders as the first kind.
+- 2026-12-23: the maintainer asked for fewer anti-bot blocks. Hiding the automation stays a non-goal; pauses between pages and rows, and a clean stop when a site refuses, landed instead (ADR-019).
+- 2026-12-23: after two runs stuck on TikTok's sign-in page, the maintainer questioned the agent's approach: it fails too easily, misses options on the screen and loops. The code now deals with sign-in pages, closes the actions that lead nowhere and shows unmarked clickable elements (ADR-020). M2's login handoff landed with it.
+- 2026-12-23: the maintainer asked to use AutoBrowse from Claude Code: the MCP server moved up from M5 and landed (ADR-021).
+- 2026-12-23: new positioning from the maintainer: a simple portal for creating local web automations, guided by a small LLM, instead of an autonomous agent. The model gets what it does well (understand a simple page, fill known fields, check a condition, extract, summarize), then the automation is saved or scheduled. Blocks, drafts and the new home landed (ADR-022); M4 renamed and moved first; M1 and M2 parked.
+- 2026-12-24: the maintainer asked for the bundled demo page of M3's onboarding: it landed with an automation ready to run on it.
+- 2026-12-24: the maintainer asked for a landing page on GitHub Pages: it landed early from M6's documentation site.
+- 2026-12-24: the maintainer asked to be able to click through a task themselves with a Record button and have it done again: demonstration mode moved up from the post-1.0 ideas to M4 and landed (ADR-023).

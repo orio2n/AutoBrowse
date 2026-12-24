@@ -4,9 +4,9 @@
 
 # AutoBrowse
 
-**Local AI that drives your browser, step by step.**
+**Create web automations on your own computer, with a small local AI.**
 
-Describe a goal in plain words. A model running on your own computer carries it out in a built-in browser, one visible step at a time, and asks you before anything risky.
+Say what you want in a sentence. A model running on your PC turns it into blocks you can read and edit. Run them, save them, schedule them: you are asked before anything risky.
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![CI](https://github.com/orio2n/AutoBrowse/actions/workflows/ci.yml/badge.svg)](https://github.com/orio2n/AutoBrowse/actions/workflows/ci.yml)
@@ -15,37 +15,48 @@ Describe a goal in plain words. A model running on your own computer carries it 
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-d9622b.svg)](CONTRIBUTING.md)
 [![GitHub stars](https://img.shields.io/github/stars/orio2n/AutoBrowse?style=social)](https://github.com/orio2n/AutoBrowse/stargazers)
 
-[Quick start](#quick-start) · [Features](#features) · [How it works](#how-it-works) · [Models](#models) · [Safety](#safety) · [Roadmap](#roadmap) · [Contributing](#contributing)
+[Website](https://orio2n.github.io/AutoBrowse/) · [Quick start](#quick-start) · [Features](#features) · [How it works](#how-it-works) · [Models](#models) · [Safety](#safety) · [Roadmap](#roadmap) · [Contributing](#contributing)
 
-<img src="docs/assets/screenshot-agent.png" alt="AutoBrowse running the goal: open Wikipedia's article about Lyon and click the first picture. The side panel shows the four steps the agent took; the embedded browser shows the picture it opened." width="900" />
+<img src="docs/assets/screenshot-automations.png" alt="The home of AutoBrowse: a box that asks what you want to automate, four examples to start from, and one saved automation that watches the price of a lamp on weekdays at 8:30, with its blocks and its last result." width="900" />
 
-<sub>A real run on a laptop GPU (RTX 4060): Qwen2.5-VL 7B opens Wikipedia and clicks the first picture in 4 steps and 26 seconds. Nothing left the machine but the page requests.</sub>
+<sub>Made from one sentence by Qwen2.5-VL 7B on a laptop GPU (RTX 4060), then run on a test shop: 4 blocks in the page, 5.6 seconds, 182 tokens, all on the PC.</sub>
 
 </div>
 
 > [!NOTE]
-> **Early development.** The agent loop, the built-in model runtime and the model marketplace work today, from source. Editable step-by-step plans, recipes and installers are next: see the [roadmap](#roadmap). Star the repo to follow along, and [open an issue](https://github.com/orio2n/AutoBrowse/issues) with the tasks you would like to automate.
+> **Early development.** Automations made of blocks, their schedules, the built-in model runtime and the model marketplace work today, from source. Measuring blocks on more models and installers are next: see the [roadmap](#roadmap). Star the repo to follow along, and [open an issue](https://github.com/orio2n/AutoBrowse/issues) with the tasks you would like to automate.
 
 ## Why AutoBrowse
 
-Think of [Atomic Chat](https://atomic.chat/) or LM Studio, but instead of chatting with a local model, you put it to work in a browser.
+AI agents are asked to find their own way through 20 steps. Small models get lost: on our bench, a 7B model working like that finishes 15 of 35 runs. But the same model is good at small jobs, so AutoBrowse gives it only those:
+
+| The model does what it is good at | You and the code do the rest |
+| --- | --- |
+| find "Email" or "the sign-up button" on a page | choose the blocks and their order |
+| fill in a form with values you gave | type, click, open pages |
+| answer "is it in stock?" | compare numbers, decide whether to go on |
+| copy a price, a date, opening hours | check that it is really on the page |
+| sum up a short text | schedule, repeat for each row, notify, export |
 
 - 🔒 **Private by design.** Models run on your machine. No account, no subscription, no telemetry, no API key.
-- 👀 **You stay in control.** Every step is shown as it happens, the element about to be clicked is highlighted, and sending, paying, deleting or submitting waits for your OK. Stop is one key away.
-- 💻 **Built for everyday hardware.** Designed for small open models (3–8B) on a 16 GB laptop: compact page descriptions, numbered elements and schema-constrained answers keep them on track.
+- 👀 **You stay in control.** An automation is a list of blocks you can read. Each one is shown as it runs, the element about to be clicked is highlighted, and sending, paying, deleting or submitting waits for your OK. Stop is one key away.
+- 🎯 **It fails rather than guesses.** A value that is not on the page is left out, and a block that finds nothing stops the run with the reason. A small model can still pick the wrong button: the editor shows what it picked, and risky clicks ask you first.
+- 💻 **Built for everyday hardware.** Designed for small open models (3–8B) on a 16 GB laptop: one short question at a time, and none when the code can answer.
 - 📦 **One app, no terminal.** Download a model from the built-in marketplace in one click; AutoBrowse picks the one that fits your PC and runs it itself.
 
 ## Features
 
 | | Today | Coming |
 | --- | --- | --- |
-| **Agent** | Natural-language goal → a plan of steps you can review and edit → each step carried out and checked; pause, retry, skip and run from any step; live log with the model's reasoning; answers in the language of your goal | Editing a plan while it runs, inputs and variables between steps (M2) |
-| **Browser** | Embedded Chromium in an isolated profile; target highlighting; a command console to drive pages by hand | Login handoff, your own Chrome (M2, M5) |
+| **Create** | One sentence → blocks and a schedule, with what to check pointed out; or **Record**: do the task once by hand, and it becomes blocks that need no model; four examples, and a demo ready to run on a page built into the app; a visual editor to add, move and reword blocks | Try one block alone; point at a button instead of naming it |
+| **Blocks** | Open a page, fill in fields, click, get information, check the page, summarize; only continue if…, notify me, wait. Values pass from one block to the next as `{{price}}` | Lists over several pages, downloads, uploads |
+| **Run** | By hand, every day at chosen times and days, every few hours or minutes, or once; from the tray, with notifications and catch-up of missed runs; once per row of a CSV file; results to CSV or JSON, one column per value | YAML import and export |
+| **Browser** | Embedded Chromium in an isolated profile; target highlighting; a command console to drive pages by hand | Your own Chrome (M5) |
 | **Models** | Built-in llama.cpp runtime on GPU or CPU, loaded on the first goal; hardware detection; "Recommended for your PC"; catalog and Hugging Face search with Serve; resumable, checksum-verified downloads; opt-in cloud providers or any OpenAI-compatible server | Vision models reading screenshots (M3) |
 | **Mouse model** | Optional [Dexter-1](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) for drags, sliders and canvases the page does not describe | Download Dexter from the app |
 | **Safety** | Confirmation before submits, downloads and irreversible-looking clicks; saved accounts the browser signs in to by itself; secrets vault (`{{secret:name}}`, typed only on its site, never shown to the model); cookie banners refused automatically; page text never treated as instructions; site allowlist | Audit log, per-site permissions (M5) |
-| **Sessions** | Every goal you ran, with its steps, result, model and tokens: search, review, run again, delete | Screenshots of each step, SQLite storage (M2) |
-| **Automations** | Zapier-style workflows built in the app: a trigger (by hand, every day at chosen times and days, every few hours or minutes, once) and a chain of blocks (run a goal, wait, only continue if…, notify me), with `{{previous}}` passing results along; scheduled runs from the tray, with notifications and catch-up of missed runs | Replay without the model, self-healing, CSV inputs, YAML import and export (M4) |
+| **Sessions** | Every run, with what each block did and found, the model and the tokens | Screenshots of each step, SQLite storage |
+| **Free goals** (experimental) | "Let the agent improvise": the model finds its own way to a goal, directly or through a plan; a run that worked can be saved and replayed without the model | Not a priority: small models get lost |
 
 ## Quick start
 
@@ -60,14 +71,32 @@ npm run dev
 
 Then:
 
-1. The **Browser** section opens with a three-step guide. Click **Download** on the recommended model (Qwen3 4B, 2.5 GB, on most PCs), or pick another in the **Models** section.
-2. Type a goal, or click one of the examples: *"What is the population of Lyon according to Wikipedia?"*
-3. AutoBrowse carries it out in the embedded browser, one action at a time (or pick **Review the plan first** to turn it into steps you can edit, or the experimental **Plan as it goes**). **Pause**, **Esc** or **Stop** at any time; risky actions wait for **Allow once**; a step that fails asks whether to retry, skip or stop, and you can reword it and run from there.
-4. Find every run in **Sessions**, and keep the ones that worked as **Automations**: run them again in one click, or put them on a schedule (every morning at 8:30, every two hours…) with more blocks around them. They replay the recorded actions without the model, and can run once per row of a CSV file, with the results exported to CSV or JSON.
+1. Click **Download** on the recommended model (Qwen3 4B, 2.5 GB, on most PCs), or pick another in the **Models** section.
+2. Press **Try the demo**, then **Save and run**: it reads a price, fills in a form and waits for your OK, on a small shop built into the app.
+3. Say what to automate: *"Every weekday at 8:30, check the price of the lamp on shop.example/lamp and tell me when it is under 30 €"*. Or press **Record it myself** and do the task once in the browser. Or start from one of the four examples, which need no model to be set up.
+4. Check the blocks. **Before you save** lists what the model may have made up: an address, something to type.
+5. Press **Save and run** to watch it once in the browser. **Pause**, **Esc** or **Stop** at any time; risky actions wait for **Allow once**. A block that fails says why: reword it and run again.
+6. Let it run on its schedule, or choose a CSV file to run it once per row (`{{email}}` types the email of each row). Every run is kept in **Sessions**.
 
-The bar on the left switches sections (also <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>7</kbd>): **Browser**, **Models**, **Sessions**, **Automations**, **Accounts**, **Connectors** (folders the agent may use) and **Settings** (theme, secrets, version).
+The bar on the left switches sections (also <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>7</kbd>): **Automations**, **Browser**, **Sessions**, **Models**, **Accounts**, **Connectors** (folders the agent may use, Claude Code) and **Settings** (theme, secrets, version).
 
-Already running Ollama, LM Studio, Atomic Chat or llama-server? Open **Models → Local servers** to use their models instead, or add the address of any other server there.
+### Use it from Claude Code
+
+AutoBrowse is also an [MCP](https://modelcontextprotocol.io) server: ask Claude Code for a task on a website, and it runs here.
+
+1. Open **Connectors**, turn on **Claude Code**, then press **Copy command** and run it once in a terminal. Without the `claude` command (in the desktop app, for example), press **Copy .mcp.json** and save it as `.mcp.json` in your project instead. Both hold your access key: do not commit them.
+2. Start a new Claude Code session and ask: *"With AutoBrowse, look up the opening hours of these 20 shops and save it as an automation"*.
+
+| Tool | What it does |
+| --- | --- |
+| `run_goal` | Runs a goal, with a start page, steps and allowed sites if needed |
+| `wait` | Waits for a run or an automation to end or to ask something, and returns its result, row by row for a table |
+| `answer_question`, `stop` | Answers the agent, or stops a run it started |
+| `list_automations`, `run_automation`, `save_automation` | Uses your automations, and saves new ones from a run that worked or from a goal and a CSV |
+
+AutoBrowse must be open, with a model chosen. Sending, paying, deleting, signing in by hand and human checks still wait for you in its window: Claude Code cannot approve them. Schedules are set in the app. Any other app that speaks MCP over HTTP can connect the same way.
+
+Already running vLLM, llama.cpp, Ollama, LM Studio or another OpenAI-compatible server? Add its address in **Models → Local servers** to use its models instead. The compatible engines are listed there, with links to install them and serve a model.
 
 <table>
   <tr>
@@ -80,11 +109,11 @@ Already running Ollama, LM Studio, Atomic Chat or llama-server? Open **Models �
   </tr>
   <tr>
     <td width="50%"><img src="docs/assets/screenshot-sessions.png" alt="The Sessions section: a list of past goals grouped by day; the selected one, asked in French, shows its answer in French and its two steps." /></td>
-    <td width="50%"><img src="docs/assets/screenshot-automations.png" alt="The Automations section: two saved goals with Run, Edit and Delete buttons; one shows its last run as done." /></td>
+    <td width="50%"><img src="docs/assets/screenshot-blocks.png" alt="The editor: an automation made from a sentence, with its schedule and its blocks. Open a page, click Lighting, click the lamp, get its price and rating, only continue if the price is below 45, notify me." /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Sessions.</b> Every goal you ran, step by step, in the language you asked it.</sub></td>
-    <td align="center"><sub><b>Automations.</b> Keep what worked and run it again in one click.</sub></td>
+    <td align="center"><sub><b>Sessions.</b> Every run, step by step, with what it found.</sub></td>
+    <td align="center"><sub><b>Blocks.</b> Written from one sentence, yours to edit.</sub></td>
   </tr>
 </table>
 
@@ -92,20 +121,22 @@ Already running Ollama, LM Studio, Atomic Chat or llama-server? Open **Models �
 
 ```mermaid
 flowchart LR
-  U([Your goal]) --> A[Agent loop]
-  A <-->|numbered page snapshot / one JSON action| M[Local model<br/>built-in llama.cpp, or<br/>Ollama · LM Studio · Atomic Chat]
-  A <-->|CDP| B[Embedded Chromium<br/>isolated profile]
-  A -->|gesture| D[Dexter-1 mouse model<br/>optional]
-  D <-->|frames / pointer| B
-  A --> G{Risky action?}
-  G -->|asks first| U
+  U([Your sentence]) -->|one question| M[Local model<br/>built-in llama.cpp, or<br/>any OpenAI-compatible server]
+  M --> W[Blocks<br/>you check and save]
+  W -->|by hand · schedule · each CSV row| E[Block runner]
+  E <-->|one short question,<br/>only when needed| M
+  E <-->|CDP| B[Embedded Chromium<br/>isolated profile]
+  E --> G{Risky action?}
+  G -->|asks first| Y([You])
+  E --> R[Values · notifications · CSV]
   K[Model marketplace] --> M
 ```
 
-1. **Observe.** AutoBrowse reads the page's accessibility tree, the structure screen readers use, and turns it into a short text list where every control has a number: `[12] link "Lyon" (image)`. Pages come out at about 2,700 tokens (median of 10 real sites).
-2. **Decide.** The model gets the goal, what it has done so far and that list, and answers with exactly one action in JSON. A grammar makes invalid answers impossible.
-3. **Check.** Before acting, safety gates look at the target: submitting, downloading, paying, deleting or leaving the allowed sites asks you first.
-4. **Act.** The target is highlighted, then clicked or typed into with real input events, and the result goes back into the history. Repeat until the model says done.
+1. **Read.** AutoBrowse reads the page's accessibility tree, the structure screen readers use, and turns it into a short text list where every control has a number: `[12] textbox "Your e-mail"`. Pages come out at about 2,700 tokens (median of 10 real sites).
+2. **Find.** "Email" in your block is looked for by its exact name first. Only if the page calls it something else does the model get the question: *which number is it, or none?* The answer is remembered for the next runs.
+3. **Check.** Before acting, safety gates look at the target: submitting, downloading, paying, deleting or opening a site you did not name asks you first.
+4. **Act.** The target is highlighted, then clicked or typed into with real input events.
+5. **Verify.** A value copied from the page must be on the page, word for word, or it is left out. Numbers are compared by code, however they are written (`1 234,56 €` or `$1,234.56`).
 
 Design decisions are recorded as ADRs in [`architecture.md`](.claude/skills/roadmap/references/architecture.md).
 
@@ -149,11 +180,14 @@ AutoBrowse acts on real accounts, so safety comes before convenience:
 - **Scheduled runs wait for you.** An automation that runs by itself never approves a risky action on its own: it pauses, sends a desktop notification and waits for **Allow once**.
 - **Isolated browser profile.** The embedded browser never touches your everyday Chrome profile, cookies or passwords.
 - **No hidden traffic.** No telemetry, no account. The only network traffic is model downloads you start and the pages the agent visits.
+- **Other apps only when you say so.** The MCP server is off until you turn it on, listens on this PC only and needs a key. An app connected to it cannot approve a risky action, nor read your passwords, secrets or the goals you ran yourself. It does see your automations and the results of the runs it starts: Claude Code sends those to Anthropic.
 - **Stop is always there.** The Stop button and the Esc key end a run immediately, and an open confirmation counts as refused.
 
-AutoBrowse does on your behalf what you could do yourself in a browser. It does not bypass CAPTCHAs, bot detection or paywalls, and when one shows up it hands control back to you. Respect the terms of service of the sites you automate.
+AutoBrowse does on your behalf what you could do yourself in a browser. It does not bypass CAPTCHAs, bot detection or paywalls, and when one shows up it hands control back to you. Runs leave a pause between the pages of a site (**Settings → Pace**), and stop when a site answers that it gets too many requests. Respect the terms of service of the sites you automate.
 
 ## Benchmark
+
+These numbers are for **free goals**, where the model finds its own way. They are the reason AutoBrowse is built on blocks; a bench for blocks is next on the roadmap.
 
 Model quality is measured, not guessed: the bench runs tasks on local fixture sites (nothing touches the real web) and checks the result. L1 is run three times and L2 five times at a small sampling temperature, because at temperature 0 every run of a task is the same sample.
 
@@ -181,10 +215,10 @@ More tasks and repeated runs per task are on the [roadmap](.claude/skills/roadma
 | # | Milestone | Outcome | Status |
 | --- | --- | --- | --- |
 | M0 | Foundations and spikes | Monorepo, CI, and the riskiest techniques proven | 🟡 |
-| M1 | First agent loop | One instruction, and the agent acts in the embedded browser until done | 🟡 |
-| M2 | Step-by-step plans | Goal → editable plan → executed and verified step by step | 🟡 |
+| M1 | First agent loop | One instruction, and the agent acts in the embedded browser until done | ⏸ |
+| M2 | Step-by-step plans | Goal → editable plan → executed and verified step by step | ⏸ |
 | M3 | Local models and marketplace | One-click model download and a built-in runtime, no terminal | 🟡 |
-| M4 | Recipes | Save, replay without the model, self-heal, schedule | ⬜ |
+| **M4** | **Automations** | **A sentence → blocks to check → run, save, schedule, one run per row** | 🟡 **now** |
 | M5 | Trust and reach | Secrets vault, hardened safety, external Chrome, CLI and MCP | ⬜ |
 | M6 | v1.0 release | Signed installers, auto-update, docs, translatable UI | ⬜ |
 
@@ -205,15 +239,15 @@ Only the model downloads you start and the requests of the pages the agent visit
 </details>
 
 <details>
-<summary><b>Which languages can I write goals in?</b></summary>
+<summary><b>Which languages can I write in?</b></summary>
 
-Any language the model understands. AutoBrowse detects the language of your goal and asks the model to answer in it; English, French, Spanish, German, Italian and Portuguese are recognised so far.
+Any language the model understands, and the page can be in another one. AutoBrowse detects the language of your description and asks the model to answer in it; English, French, Spanish, German, Italian and Portuguese are recognised so far.
 </details>
 
 <details>
 <summary><b>How is this different from a cloud browser agent?</b></summary>
 
-The model runs on your machine, so your pages and data stay there and there is no per-task cost. In exchange, small local models make more mistakes, which is why AutoBrowse shows every step, highlights each target and asks before risky actions.
+It is not an agent: you give it blocks to run, not a mission. The model runs on your machine, so your pages and data stay there and there is no per-task cost. Small local models make more mistakes, which is why each one gets a single small job, checked by code when it can be.
 </details>
 
 <details>

@@ -1,11 +1,13 @@
 ---
 name: roadmap
-description: Product vision, milestone roadmap and architecture decisions for AutoBrowse, the open-source, local-first desktop app that drives an embedded Chromium browser with local LLMs (downloaded from a built-in model marketplace) to automate a goal step by step. Use this skill whenever you plan, scope, prioritize or implement anything in this repository, pick "what to build next", draft issues or PRs, make or question a tech-stack or architecture choice, triage a feature idea, or update milestone status, even if the user never says "roadmap".
+description: Product vision, milestone roadmap and architecture decisions for AutoBrowse, the open-source, local-first desktop app for creating web automations: a small local LLM (downloaded from a built-in model marketplace) turns a sentence into blocks and does small jobs in an embedded Chromium browser. Use this skill whenever you plan, scope, prioritize or implement anything in this repository, pick "what to build next", draft issues or PRs, make or question a tech-stack or architecture choice, triage a feature idea, or update milestone status, even if the user never says "roadmap".
 ---
 
 # AutoBrowse roadmap
 
-AutoBrowse aims to be for browser automation what Atomic Chat is for local chat: install the app, pick a local model from a built-in marketplace, type a goal in plain language, and watch an embedded browser carry it out one visible, editable step at a time, with nothing leaving the machine.
+AutoBrowse is a simple portal for creating local web automations, guided by a small LLM: install the app, pick a local model from a built-in marketplace, say what to automate in a sentence, check the blocks it becomes, then run, save or schedule them, with nothing leaving the machine.
+
+The model is not an autonomous agent. It gets small jobs it does well (find a control, fill known fields, check a condition, copy information, sum up a short text); the user owns the order and the code does the rest. See "What we ask of the model" in [references/vision.md](references/vision.md) and ADR-022.
 
 This skill is the single source of truth for **what** we build, **in which order**, and **why**. The code says how something was built; this skill says whether it should have been.
 
@@ -25,8 +27,8 @@ When two options look equally good, these decide, in this order:
 
 1. **Safe, with the human in control.** The agent acts on real accounts with real consequences. Irreversible actions (submit, pay, send, delete, publish) pause for confirmation, credentials never enter a prompt, and page content is data, never instructions. A feature that weakens this does not ship, however convenient. It comes first because one bad click costs more trust than any feature earns.
 2. **Local-first and private.** Models run on the user's machine. No account, no telemetry, no network traffic except model downloads, opt-out update checks and the pages the automation visits. Cloud providers may exist only as an explicit opt-in. Privacy is the reason people will pick AutoBrowse over a cloud agent.
-3. **Transparent, step by step.** Every goal becomes a visible list of steps the user can read, edit, reorder, pause and replay. A black-box autonomous agent is a non-goal: small models make mistakes, and a visible plan is how users catch and fix them.
-4. **Small-model friendly.** Design for 3–8B models on a 16 GB laptop: compact page snapshots, numbered element refs, schema-constrained output, short contexts, and deterministic replay so that a working recipe needs no model at all. If it only works with a 70B model, it does not work for our users.
+3. **Transparent, block by block.** Every automation is a visible list of blocks the user can read, edit, reorder, pause and run again. An autonomous agent is a non-goal: small models make mistakes, and visible blocks are how users catch and fix them.
+4. **Small jobs for a small model.** Design for 3–8B models on a 16 GB laptop: one question at a time with a known set of answers, asked only when code cannot answer it, and checked by code when it can be. Never a chain of decisions. If it only works with a 70B model, it does not work for our users.
 5. **One-click simple.** A non-developer must get from installer to a first successful run without a terminal or another app. This is the Atomic Chat lesson.
 6. **Open and interoperable.** Speak OpenAI-compatible HTTP to any local server (Atomic Chat, Ollama, LM Studio, llama-server), use open formats (GGUF models, YAML recipes), keep the agent core independent of Electron.
 
