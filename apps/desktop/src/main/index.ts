@@ -16,6 +16,7 @@ import { AccountVault } from './accounts';
 import { AgentRunner } from './agent-runner';
 import { AutomationBrowser } from './automation-browser';
 import { ConnectorStore } from './connectors';
+import { serveDemoSite } from './demo-site';
 import { DexterService } from './dexter';
 import { registerIpc } from './ipc';
 import { McpRuns } from './mcp-runs';
@@ -79,6 +80,7 @@ const mcp = new McpService(new EncryptedStore(mcpTokenPath()), () =>
 const icon = nativeImage.createFromPath(join(here, '../../resources/tray.png'));
 let mainWindow: BaseWindow | null = null;
 let scheduler: Scheduler | null = null;
+let stopDemoSite: (() => void) | undefined;
 let tray: Tray | null = null;
 /** Set when the user really quits, so closing the window no longer hides it in the tray. */
 let quitting = false;
@@ -284,6 +286,7 @@ if (app.isPackaged && !app.requestSingleInstanceLock()) {
 void app.whenReady().then(() => {
   setMenu();
   preferences.apply();
+  stopDemoSite = serveDemoSite();
   createWindow();
   updateTray();
   void models.init();
@@ -302,6 +305,7 @@ app.on('before-quit', () => {
 });
 
 app.on('will-quit', () => {
+  stopDemoSite?.();
   void mcp.setEnabled(false);
   void models.dispose();
   // The Dexter server is a child process: never leave it running after the app.

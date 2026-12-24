@@ -1,5 +1,6 @@
 import { CdpDriver, type CdpTransport } from '@autobrowse/browser';
 import { session, WebContentsView, type Debugger } from 'electron';
+import { DEMO_URL } from '../shared/demo';
 import type { BrowserState } from '../shared/ipc';
 import { SitePace } from './pace';
 
@@ -8,8 +9,9 @@ const AUTOMATION_PARTITION = 'persist:automation';
 
 const START_PAGE = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html>
 <title>New tab</title>
-<style>body{font:15px system-ui,sans-serif;color:#6b6862;display:grid;place-items:center;height:90vh;margin:0}</style>
-<p>Type an address above, or drive this page with commands on the left.</p>`)}`;
+<style>body{font:15px system-ui,sans-serif;color:#6b6862;display:grid;place-items:center;height:90vh;margin:0}p{line-height:1.7;text-align:center}a{color:#d9622b}</style>
+<p>Type an address above, or drive this page with commands on the left.<br>
+Nothing in mind? <a href="${DEMO_URL}">Open the demo page</a>, built into the app.</p>`)}`;
 
 /**
  * A standard Chrome user agent, so sites do not serve "unsupported browser" pages to Electron.

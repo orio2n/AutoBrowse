@@ -50,8 +50,14 @@ export function GettingStarted({
             </button>
           </div>
         </li>
-        <li>Say what to automate, in any language. The model turns it into blocks you can edit.</li>
-        <li>Run it, or give it a schedule. Risky actions wait for your OK.</li>
+        <li>
+          Press <strong>Try the demo</strong> below: its blocks are ready to run, on a shop built
+          into the app.
+        </li>
+        <li>
+          Say what to automate, in any language. The model turns it into blocks you can edit, run
+          and schedule. Risky actions wait for your OK.
+        </li>
       </ol>
     </div>
   );

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { DEMO_URL } from '../../shared/demo';
 import type { AutomationDraftView, ModelsState, Workflow } from '../../shared/ipc';
 import { api } from './api';
 import { newId } from './blocks';
@@ -11,9 +12,43 @@ const day = (time: string, days: number[] = []): Workflow['trigger'] => ({
 });
 const stop = 'stop' as const;
 
-/** Automations to start from: blocks in place, and what is left to say in the notes. */
+/**
+ * Automations to start from: blocks in place, and what is left to say in the notes. The first one
+ * has nothing left to say: it runs as it is, on the demo page.
+ */
 const TEMPLATES: { icon: string; title: string; hint: string; make: () => AutomationDraftView }[] =
   [
+    {
+      icon: '▷',
+      title: 'Try the demo',
+      hint: 'Ready to run, on a shop built into the app',
+      make: () => ({
+        name: 'Ask about a lamp',
+        workflow: {
+          trigger: { kind: 'manual' },
+          nodes: [
+            { id: newId(), kind: 'open', url: DEMO_URL, onFailure: stop },
+            { id: newId(), kind: 'extract', values: [{ name: 'price' }], onFailure: stop },
+            { id: newId(), kind: 'condition', of: 'price', check: 'below', text: '30' },
+            {
+              id: newId(),
+              kind: 'fill',
+              fields: [
+                { field: 'Name', value: 'Ada Martin' },
+                { field: 'Email', value: 'ada@example.com' },
+                { field: 'Message', value: 'Hello, is the lamp still available at {{price}}?' },
+              ],
+              onFailure: stop,
+            },
+            { id: newId(), kind: 'click', what: 'Send', onFailure: stop },
+          ],
+        },
+        notes: [
+          'Nothing to fill in: press Save and run to watch it. The shop is made up, and the message stays on this PC.',
+          'The model reads the price, the app compares it, and sending the message waits for your OK.',
+        ],
+      }),
+    },
     {
       icon: '▤',
       title: 'Watch a price',
