@@ -141,7 +141,10 @@ function createWindow(): void {
       nodeIntegration: false,
     },
   });
-  const browser = new AutomationBrowser();
+  // Only runs are paced: the user browses at their own speed.
+  const browser = new AutomationBrowser(() =>
+    agent.running ? preferences.get().sitePauseSeconds * 1000 : 0,
+  );
   window.contentView.addChildView(ui);
   window.contentView.addChildView(browser.view);
 
@@ -152,7 +155,7 @@ function createWindow(): void {
   layout();
   window.on('resize', layout);
 
-  const agent = new AgentRunner(
+  const agent: AgentRunner = new AgentRunner(
     browser,
     models,
     dexter,
@@ -175,7 +178,15 @@ function createWindow(): void {
       }
     },
   );
-  const workflows = new WorkflowEngine(automations, agent, { notify }, { tables });
+  const workflows = new WorkflowEngine(
+    automations,
+    agent,
+    { notify },
+    {
+      tables,
+      rowPauseMs: () => preferences.get().rowPauseSeconds * 1000,
+    },
+  );
   scheduler = new Scheduler(automations, workflows);
   scheduler.start();
   registerIpc(ui.webContents, {

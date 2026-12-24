@@ -16,6 +16,7 @@ import type { CloudProviderId } from '@autobrowse/inference';
 
 export const IPC = {
   navigate: 'browser:navigate',
+  goHome: 'browser:go-home',
   goBack: 'browser:go-back',
   goForward: 'browser:go-forward',
   reload: 'browser:reload',
@@ -283,6 +284,10 @@ export interface Preferences {
   language: 'en';
   /** Closing the window keeps AutoBrowse in the tray while automations are scheduled. */
   runInBackground: boolean;
+  /** Shortest time between two pages of one site during a run. 0: no pause. */
+  sitePauseSeconds: number;
+  /** Time between two rows of an automation's table. 0: no pause. */
+  rowPauseSeconds: number;
 }
 
 /** A stored secret as the UI sees it: never its value. */
@@ -621,6 +626,8 @@ export interface AutoBrowseApi {
   onPreferencesChanged(listener: (value: Preferences) => void): () => void;
   appInfo(): Promise<AppInfo>;
   navigate(url: string): Promise<void>;
+  /** Back to the start page, which is no website. */
+  goHome(): Promise<void>;
   goBack(): Promise<void>;
   goForward(): Promise<void>;
   reload(): Promise<void>;

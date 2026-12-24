@@ -53,6 +53,7 @@ import {
 
 const HANDLED_CHANNELS = [
   IPC.navigate,
+  IPC.goHome,
   IPC.goBack,
   IPC.goForward,
   IPC.reload,
@@ -206,6 +207,9 @@ export function registerIpc(ui: WebContents, services: Services): void {
     await driver.navigate(normalizeUrl(url));
   });
 
+  ipcMain.handle(IPC.goHome, async (event) => {
+    if (fromUi(event)) await browser.goHome();
+  });
   ipcMain.handle(IPC.goBack, (event) => {
     if (fromUi(event)) browser.contents.navigationHistory.goBack();
   });

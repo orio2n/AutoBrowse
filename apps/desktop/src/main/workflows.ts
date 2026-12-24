@@ -99,7 +99,13 @@ export class WorkflowEngine {
     private readonly store: AutomationStore,
     private readonly agent: WorkflowAgent,
     private readonly host: WorkflowHost,
-    private readonly options: { idlePollMs?: number; now?: () => Date; tables?: TableStore } = {},
+    private readonly options: {
+      idlePollMs?: number;
+      now?: () => Date;
+      tables?: TableStore;
+      /** Time to wait between two rows. */
+      rowPauseMs?: () => number;
+    } = {},
   ) {}
 
   /** Run an automation now, or after the one in progress. */
@@ -188,9 +194,12 @@ export class WorkflowEngine {
       this.store.setTable(automation.id, summarizeTable(table));
     };
     save();
+    let started = false;
     for (const [index, row] of table.rows.entries()) {
       if (row.status === 'done') continue;
+      if (started) await sleep(this.options.rowPauseMs?.() ?? 0, signal);
       if (signal.aborted) break;
+      started = true;
       const run = await this.runWorkflow(
         automation,
         trigger,

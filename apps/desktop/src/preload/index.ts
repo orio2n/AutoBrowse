@@ -21,6 +21,7 @@ function subscribe<T>(channel: string, listener: (value: T) => void): () => void
 
 const api: AutoBrowseApi = {
   navigate: (url) => ipcRenderer.invoke(IPC.navigate, url),
+  goHome: () => ipcRenderer.invoke(IPC.goHome),
   goBack: () => ipcRenderer.invoke(IPC.goBack),
   goForward: () => ipcRenderer.invoke(IPC.goForward),
   reload: () => ipcRenderer.invoke(IPC.reload),

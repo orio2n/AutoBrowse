@@ -1,6 +1,7 @@
 import { CdpDriver, type CdpTransport } from '@autobrowse/browser';
 import { session, WebContentsView, type Debugger } from 'electron';
 import type { BrowserState } from '../shared/ipc';
+import { SitePace } from './pace';
 
 /** Persistent, isolated profile: never the user's everyday Chrome profile (M0 safety baseline). */
 const AUTOMATION_PARTITION = 'persist:automation';
@@ -50,11 +51,13 @@ export class AutomationBrowser {
   readonly view: WebContentsView;
   readonly driver: CdpDriver;
 
-  constructor() {
+  /** `pauseMs`: the shortest time between two pages of one site, now. */
+  constructor(pauseMs: () => number) {
     const ses = session.fromPartition(AUTOMATION_PARTITION);
     ses.setUserAgent(chromeUserAgent());
     // No camera, microphone, location or notifications for automated pages.
     ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    new SitePace().attach(ses, pauseMs);
 
     this.view = new WebContentsView({
       webPreferences: {
@@ -76,10 +79,19 @@ export class AutomationBrowser {
     contents.debugger.on('detach', (_event, reason) => {
       console.warn(`[automation] debugger detached: ${reason}`);
     });
-    this.driver = new CdpDriver(debuggerTransport(contents.debugger));
+    const transport = debuggerTransport(contents.debugger);
+    this.driver = new CdpDriver(transport, {
+      // The pause between pages counts in it.
+      loadTimeoutMs: 20_000,
+    });
 
     // Load a page right away: until a page exists there is no renderer to answer CDP commands.
-    void contents.loadURL(START_PAGE);
+    void this.goHome();
+  }
+
+  /** Open the start page. Another page opened meanwhile cancels it: nothing to report. */
+  async goHome(): Promise<void> {
+    await this.contents.loadURL(START_PAGE).catch(() => undefined);
   }
 
   get contents() {

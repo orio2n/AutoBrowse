@@ -594,6 +594,11 @@ kbd {
   padding: 4px 0;
 }
 
+.toolbar button svg {
+  display: block;
+  margin: auto;
+}
+
 .toolbar input {
   flex: 1;
   border-radius: 999px;

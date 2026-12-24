@@ -82,6 +82,28 @@ export function SettingsView() {
       </section>
 
       <section>
+        <h3>Pace</h3>
+        <PauseField
+          id="site-pause"
+          label="Between two pages of a site"
+          choices={[0, 1, 2, 5, 10]}
+          value={preferences?.sitePauseSeconds}
+          onChange={(sitePauseSeconds) => void api.setPreferences({ sitePauseSeconds })}
+        />
+        <PauseField
+          id="row-pause"
+          label="Between two rows of a CSV file"
+          choices={[0, 5, 15, 30, 60, 300]}
+          value={preferences?.rowPauseSeconds}
+          onChange={(rowPauseSeconds) => void api.setPreferences({ rowPauseSeconds })}
+        />
+        <p className="hint">
+          For runs only, to put less load on sites. When a site says that it gets too many requests,
+          the run waits as long as it asks, up to 2 minutes, then stops if it still refuses.
+        </p>
+      </section>
+
+      <section>
         <h3>Language</h3>
         <div className="field">
           <label htmlFor="language" className="label">
@@ -124,6 +146,36 @@ export function SettingsView() {
           </a>
         </p>
       </section>
+    </div>
+  );
+}
+
+function PauseField({
+  id,
+  label,
+  choices,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  choices: number[];
+  value: number | undefined;
+  onChange: (seconds: number) => void;
+}) {
+  const shown = value === undefined || choices.includes(value) ? choices : [...choices, value];
+  return (
+    <div className="field">
+      <label htmlFor={id} className="label">
+        {label}
+      </label>
+      <select id={id} value={value ?? ''} onChange={(e) => onChange(Number(e.target.value))}>
+        {shown.map((s) => (
+          <option key={s} value={s}>
+            {s === 0 ? 'No pause' : s < 120 ? `${s} s` : `${s / 60} min`}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

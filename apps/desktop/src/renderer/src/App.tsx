@@ -27,6 +27,7 @@ export function App() {
     canGoForward: false,
   });
   const [address, setAddress] = useState('');
+  const lastUrl = useRef('');
   const [pageVersion, setPageVersion] = useState(0);
   /** A goal started from another section, for the user to finish typing. */
   const [goalDraft, setGoalDraft] = useState<{ text: string } | null>(null);
@@ -63,10 +64,16 @@ export function App() {
           if (previous.loading && !state.loading) setPageVersion((v) => v + 1);
           return state;
         });
+        // The start page has no address to show. It keeps one being typed there.
+        const home = state.url.startsWith('data:');
+        const arrived = state.url !== lastUrl.current;
+        lastUrl.current = state.url;
         setAddress((current) =>
-          document.activeElement?.id === 'address' || state.url.startsWith('data:')
+          document.activeElement?.id === 'address' || (home && !arrived)
             ? current
-            : state.url,
+            : home
+              ? ''
+              : state.url,
         );
       }),
     [],
@@ -209,6 +216,26 @@ export function App() {
             </button>
             <button type="button" aria-label="Reload" onClick={() => void api.reload()}>
               {browser.loading ? '×' : '↻'}
+            </button>
+            <button
+              type="button"
+              aria-label="Home"
+              title="Home: leave the website"
+              onClick={() => void api.goHome()}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden
+              >
+                <path d="M3 11 12 3l9 8M5.5 9.5V20h13V9.5M10 20v-6h4v6" />
+              </svg>
             </button>
             <input
               id="address"
