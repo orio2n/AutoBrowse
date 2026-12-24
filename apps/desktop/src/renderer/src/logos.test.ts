@@ -14,11 +14,12 @@ describe('logos', () => {
     ['DeepSeek-R1-Distill-Qwen-7B', 'deepseek'],
     ['Groq', 'groq'],
     ['qwen2.5:7b · Ollama', 'qwen'],
+    ['llama.cpp server', 'llamacpp'],
   ])('%s → %s', (name, id) => {
     expect(brandOf(name)).toBe(id);
   });
 
-  it.each(['llama.cpp server', 'dolphin-2.9', 'My server'])('gives no logo to "%s"', (name) => {
+  it.each(['dolphin-2.9', 'My server'])('gives no logo to "%s"', (name) => {
     expect(brandOf(name)).toBeUndefined();
   });
 });

@@ -373,9 +373,8 @@ export function registerIpc(ui: WebContents, services: Services): void {
 
   // ── models ───────────────────────────────────────────────────────────────
 
-  ipcMain.handle(IPC.modelsState, async (event, options?: { refreshServers?: boolean }) => {
+  ipcMain.handle(IPC.modelsState, (event) => {
     if (!fromUi(event)) return undefined;
-    if (options?.refreshServers) await models.refreshServers();
     return models.state();
   });
   ipcMain.on(IPC.downloadModel, (event, source: unknown) => {

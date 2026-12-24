@@ -8,21 +8,15 @@ import type {
 } from '../../shared/ipc';
 import { api } from './api';
 import { BrandAvatar } from './Avatar';
+import { ENGINES } from './engines';
 import { readable } from './errors';
 import { Group } from './Group';
 
 // ── local servers ──────────────────────────────────────────────────────────
 
-/** Models served by another program: apps found on this PC, and servers the user added. */
+/** Models served by another program: servers the user added, and the engines that can serve one. */
 export function ServersTab({ state }: { state: ModelsState }) {
-  const [scanning, setScanning] = useState(false);
   const mine = state.providers.filter((p) => p.preset === 'custom');
-  const active = state.active?.choice.kind === 'server' ? state.active.choice : null;
-  const scan = async () => {
-    setScanning(true);
-    await api.modelsState({ refreshServers: true }).finally(() => setScanning(false));
-  };
-
   return (
     <>
       <Group title="Add your server">
@@ -37,54 +31,27 @@ export function ServersTab({ state }: { state: ModelsState }) {
           </div>
         </Group>
       )}
-      <Group
-        title="Apps on this PC"
-        action={
-          <button
-            type="button"
-            className="secondary"
-            disabled={scanning}
-            onClick={() => void scan()}
-          >
-            {scanning ? 'Looking…' : 'Look again'}
-          </button>
-        }
-      >
+      <Group title="Compatible engines">
         <div className="card-grid">
-          {state.knownServers.map((known) => {
-            const running = state.servers.find((s) => s.id === known.id);
-            const inUse = active?.serverId === known.id ? active.model : null;
-            return (
-              <article
-                key={known.id}
-                className={`tile ${inUse ? 'active' : ''} ${running ? '' : 'off'}`}
-                aria-label={known.label}
-              >
-                <div className="tile-head">
-                  <BrandAvatar name={known.label} />
-                  <div className="tile-title">
-                    <strong>{known.label}</strong>
-                    <span className={`fit-text ${running ? 'gpu' : ''}`}>
-                      {running ? 'Running' : 'Not running'}
-                    </span>
-                  </div>
+          {ENGINES.map((engine) => (
+            <article key={engine.name} className="tile" aria-label={engine.name}>
+              <div className="tile-head">
+                <BrandAvatar name={engine.name} />
+                <div className="tile-title">
+                  <strong>{engine.name}</strong>
+                  <code className="address">{engine.address}</code>
                 </div>
-                <code className="address">{known.baseUrl}</code>
-                {!running ? (
-                  <p className="hint">Start it, then press Look again.</p>
-                ) : running.models.length === 0 ? (
-                  <p className="hint">It has no model yet: load one there.</p>
-                ) : (
-                  <ModelPicker
-                    label={known.label}
-                    models={running.models}
-                    inUse={inUse}
-                    choose={(model) => ({ kind: 'server', serverId: known.id, model })}
-                  />
-                )}
-              </article>
-            );
-          })}
+              </div>
+              <div className="tile-links">
+                <a href={engine.installUrl} target="_blank" rel="noreferrer">
+                  Install ↗
+                </a>
+                <a href={engine.serveUrl} target="_blank" rel="noreferrer">
+                  Serve a model ↗
+                </a>
+              </div>
+            </article>
+          ))}
         </div>
       </Group>
     </>
@@ -196,11 +163,7 @@ function ServerForm({ provider, onDone }: { provider?: RemoteProviderView; onDon
             Cancel
           </button>
         )}
-        {!provider && (
-          <span className="hint grow">
-            Any server that speaks the OpenAI API: vLLM, llama.cpp, LocalAI, Jan…
-          </span>
-        )}
+        {!provider && <span className="hint grow">Any server that speaks the OpenAI API.</span>}
       </div>
     </form>
   );

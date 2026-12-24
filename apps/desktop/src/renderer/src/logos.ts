@@ -5,7 +5,7 @@ export interface Logo {
   tile: string;
 }
 
-const FILES = import.meta.glob<string>('./logos/*.svg', {
+const FILES = import.meta.glob<string>('./logos/*.{svg,png}', {
   eager: true,
   query: '?url',
   import: 'default',
@@ -53,13 +53,16 @@ const TILES = {
   ollama: '#111111',
   lmstudio: '#4338ca',
   vllm: WHITE,
+  llamacpp: '#1b1f20',
+  sglang: WHITE,
+  localai: '#005b69',
 } satisfies Record<string, string>;
 
 export type LogoId = keyof typeof TILES;
 export const LOGO_IDS = Object.keys(TILES) as LogoId[];
 
 export function logo(id: LogoId): Logo | undefined {
-  const src = FILES[`./logos/${id}.svg`];
+  const src = FILES[`./logos/${id}.svg`] ?? FILES[`./logos/${id}.png`];
   return src ? { src, tile: TILES[id] } : undefined;
 }
 
@@ -90,6 +93,9 @@ const NAMES: [LogoId, RegExp][] = [
   ['ollama', /\bollama/],
   ['lmstudio', /\blm[-_ ]?studio/],
   ['vllm', /\bvllm/],
+  ['llamacpp', /\bllama([-. ]?cpp|[- ]server)/],
+  ['sglang', /\bsglang/],
+  ['localai', /\blocal ?ai\b/],
 ];
 
 /**

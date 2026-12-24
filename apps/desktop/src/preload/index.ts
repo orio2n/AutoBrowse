@@ -44,7 +44,7 @@ const api: AutoBrowseApi = {
   signInAccount: (id) => ipcRenderer.invoke(IPC.accountsSignIn, id),
   onAccountsChanged: (listener) => subscribe<AccountView[]>(IPC.accountsChanged, listener),
 
-  modelsState: (options) => ipcRenderer.invoke(IPC.modelsState, options),
+  modelsState: () => ipcRenderer.invoke(IPC.modelsState),
   onModelsChanged: (listener) => subscribe<ModelsState>(IPC.modelsChanged, listener),
   downloadModel: (source) => ipcRenderer.send(IPC.downloadModel, source),
   cancelDownload: (id) => ipcRenderer.send(IPC.cancelDownload, id),

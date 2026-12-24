@@ -1777,6 +1777,10 @@ button.segment {
   font-size: 12px;
 }
 
+.tile-links a {
+  color: var(--accent);
+}
+
 button.link.danger {
   color: var(--error);
 }
@@ -2094,10 +2098,11 @@ button.service {
   vertical-align: top;
   border-bottom: 1px solid var(--border);
   max-width: 260px;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .data-table th {
+  white-space: nowrap;
   position: sticky;
   top: 0;
   background: var(--panel);

@@ -165,13 +165,6 @@ export interface ModelCardView {
   download?: DownloadView;
 }
 
-export interface ModelServerView {
-  id: string;
-  label: string;
-  baseUrl: string;
-  models: string[];
-}
-
 export type ActiveModelChoice =
   | { kind: 'built-in'; id: string }
   | { kind: 'server'; serverId: string; model: string }
@@ -237,9 +230,6 @@ export interface ModelsState {
   catalog: ModelCardView[];
   /** Installed models that are not in the catalog (downloaded from a search). */
   others: ModelCardView[];
-  servers: ModelServerView[];
-  /** Local apps AutoBrowse looks for by itself, running or not. */
-  knownServers: { id: string; label: string; baseUrl: string }[];
   active: ActiveModelView | null;
   device: ModelDevice;
   providers: RemoteProviderView[];
@@ -618,7 +608,7 @@ export interface AutoBrowseApi {
   highlight(ref: number | null): void;
   onBrowserState(listener: (state: BrowserState) => void): () => void;
 
-  modelsState(options?: { refreshServers?: boolean }): Promise<ModelsState>;
+  modelsState(): Promise<ModelsState>;
   onModelsChanged(listener: (state: ModelsState) => void): () => void;
   downloadModel(source: ModelSourceView): void;
   cancelDownload(id: string): void;

@@ -40,8 +40,8 @@ export function ModelsPanel({ state }: { state: ModelsState | null }) {
     {
       id: 'servers',
       label: 'Local servers',
-      hint: 'Ollama, LM Studio or your own server',
-      count: state.servers.length + custom,
+      hint: 'vLLM, llama.cpp, Ollama…',
+      count: custom,
     },
     {
       id: 'cloud',

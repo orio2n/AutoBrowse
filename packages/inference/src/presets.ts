@@ -1,5 +1,4 @@
-import { OpenAICompatibleProvider, type ProviderQuirks } from './openai-compatible';
-import type { ModelInfo } from './types';
+import type { ProviderQuirks } from './openai-compatible';
 
 export interface ProviderPreset {
   id: string;
@@ -14,33 +13,6 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   { id: 'lm-studio', label: 'LM Studio', baseUrl: 'http://localhost:1234/v1' },
   { id: 'llama-server', label: 'llama.cpp server', baseUrl: 'http://localhost:8080/v1' },
 ];
-
-export interface DetectedServer extends ProviderPreset {
-  models: ModelInfo[];
-}
-
-/** Probe the known local servers and return the ones that answer, with their models. */
-export async function detectLocalServers(
-  options: { timeoutMs?: number; fetch?: typeof fetch; presets?: readonly ProviderPreset[] } = {},
-): Promise<DetectedServer[]> {
-  const presets = options.presets ?? PROVIDER_PRESETS;
-  const results = await Promise.all(
-    presets.map(async (preset) => {
-      const provider = new OpenAICompatibleProvider({
-        ...preset,
-        model: '',
-        timeoutMs: options.timeoutMs ?? 800,
-        ...(options.fetch ? { fetch: options.fetch } : {}),
-      });
-      try {
-        return { ...preset, models: await provider.listModels() };
-      } catch {
-        return null;
-      }
-    }),
-  );
-  return results.filter((r): r is DetectedServer => r !== null);
-}
 
 /** "localhost:8000" → "http://localhost:8000/v1": what people copy from a server's log. */
 export function normalizeServerUrl(input: string): string {

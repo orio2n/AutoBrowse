@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
   CLOUD_PROVIDERS,
-  detectLocalServers,
   normalizeServerUrl,
   OpenAICompatibleProvider,
   PROVIDER_PRESETS,
@@ -30,7 +29,6 @@ import type {
   HubFileView,
   HubResultView,
   ModelCardView,
-  ModelServerView,
   ModelSourceView,
   ModelDevice,
   ModelsState,
@@ -77,8 +75,9 @@ const NOT_CHAT = /embed|whisper|tts|moderation|dall-e|image|transcri|audio|realt
 export class ModelService {
   private readonly library: ModelLibrary;
   private hardware: HardwareInfo | null = null;
-  private servers: ModelServerView[] = [];
   private failures = new Map<string, string>();
+  /** The built-in model being loaded, or the last one that was. Never rejects. */
+  private loading: Promise<void> | undefined;
   private progress = new Map<string, { receivedBytes: number; totalBytes: number }>();
   private settings: Settings;
   private provider: LlmProvider | null = null;
@@ -102,7 +101,11 @@ export class ModelService {
 
   async init(): Promise<void> {
     this.hardware = await detectHardware();
-    await this.refreshServers();
+    // The user chose a model meanwhile: it is loading, or ready.
+    if (this.active) {
+      this.emit();
+      return;
+    }
     const choice = this.settings.activeModel;
     if (choice?.kind === 'built-in') {
       // Remember the last model without loading it: a 5 GB model should not fill the GPU at
@@ -123,6 +126,7 @@ export class ModelService {
   /** The provider for a run: loads the chosen built-in model first if needed. */
   async ensureReady(): Promise<LlmProvider | null> {
     if (this.active?.status === 'idle') await this.use(this.active.choice);
+    await this.loading;
     return this.currentProvider();
   }
 
@@ -156,11 +160,6 @@ export class ModelService {
   onChange(listener: (state: ModelsState) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
-  }
-
-  async refreshServers(): Promise<void> {
-    const found = await detectLocalServers();
-    this.servers = found.map((s) => ({ ...s, models: s.models.map((m) => m.id) }));
   }
 
   state(): ModelsState {
@@ -218,8 +217,6 @@ export class ModelService {
         : null,
       catalog,
       others,
-      servers: this.servers,
-      knownServers: PROVIDER_PRESETS.map(({ id, label, baseUrl }) => ({ id, label, baseUrl })),
       active: this.active,
       device: this.device(),
       providers: (this.settings.providers ?? []).map((p) => this.providerView(p)),
@@ -340,13 +337,22 @@ export class ModelService {
     this.providerKey = key;
     this.active = { choice, label: model.name, status: 'loading' };
     this.emit();
+    this.loading = this.loadBuiltIn(provider, choice, model.name);
+    await this.loading;
+  }
+
+  private async loadBuiltIn(
+    provider: LlamaCppProviderType,
+    choice: ActiveModelChoice,
+    label: string,
+  ): Promise<void> {
     try {
       await provider.load();
       const backend = await provider.backend();
       if (this.provider === provider) {
         this.active = {
           choice,
-          label: model.name,
+          label,
           status: 'ready',
           detail: backend ? `on ${backend.toUpperCase()}` : 'on CPU',
         };
@@ -355,7 +361,7 @@ export class ModelService {
       if (this.provider === provider) {
         this.provider = null;
         this.providerKey = '';
-        this.active = { choice, label: model.name, status: 'error', detail: errorMessage(error) };
+        this.active = { choice, label, status: 'error', detail: errorMessage(error) };
       }
     }
     this.emit();
